@@ -763,17 +763,20 @@ tr.clickable:hover td { background: var(--fill-4); }
   background: var(--tint); opacity: 0; transform: scale(.6); pointer-events: none;
 }
 .nav-btn.tap::before { animation: nav-ripple 500ms var(--ease) both; }
-.nav-btn[data-nav="home"].tap svg { animation: nav-hop 600ms var(--ease) both; }
+/* Casinha: só o telhado dá uma puladinha; as paredes ficam paradas */
+.nav-btn[data-nav="home"] svg path:first-child { transform-box: fill-box; transform-origin: 50% 100%; }
+.nav-btn[data-nav="home"].tap svg path:first-child { animation: nav-roof 560ms var(--ease) both; }
 .nav-btn[data-nav="book"].tap svg { animation: nav-flip 650ms var(--ease-spring) both; }
 .nav-btn[data-nav="stats"] svg path:first-child { transform-box: fill-box; transform-origin: 50% 100%; }
 .nav-btn[data-nav="stats"].tap svg path:first-child { animation: nav-grow 600ms var(--ease-spring) both; }
 .nav-btn[data-nav="settings"].tap svg { animation: nav-spin 700ms var(--ease-spring) both; }
 @keyframes nav-ripple { 0% { opacity: .28; transform: scale(.6); } 100% { opacity: 0; transform: scale(1.2); } }
-@keyframes nav-hop {
+@keyframes nav-roof {
   0%   { transform: none; }
-  20%  { transform: translateY(1px) scale(1.15, .82); }
-  50%  { transform: translateY(-7px) scale(.92, 1.1); }
-  78%  { transform: translateY(0) scale(1.06, .94); }
+  15%  { transform: translateY(.5px) scaleY(.8); }
+  45%  { transform: translateY(-4px) rotate(-6deg); }
+  70%  { transform: translateY(0) scaleY(.88); }
+  85%  { transform: translateY(-1px); }
   100% { transform: none; }
 }
 @keyframes nav-flip { from { transform: perspective(120px) rotateY(0); } to { transform: perspective(120px) rotateY(360deg); } }
