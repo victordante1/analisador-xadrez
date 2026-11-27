@@ -198,14 +198,14 @@ function chartSVG(cps, total, rows, ply, opts = {}) {
   const x = i => (i * W) / n, y = v => H - (v / 100) * H;
   const pts = cps.map(winPct);
   let h = `<svg class="chart${opts.short ? ' short' : ''}" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-label="Gráfico de avaliação">`;
-  h += `<rect width="${W}" height="${H}" fill="var(--blue-100)"/>`;
+  h += `<rect width="${W}" height="${H}" fill="var(--green-100)"/>`;
   if (pts.length) {
     const done = x(pts.length - 1);
     h += `<rect width="${done}" height="${H}" fill="var(--eval-black)"/>`;
     const line = pts.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(' L');
     h += `<path d="M0,${H} L${line} L${done},${H}Z" fill="var(--eval-white)"/>`;
   }
-  h += `<line x1="0" x2="${W}" y1="${H / 2}" y2="${H / 2}" stroke="var(--blue-400)" stroke-dasharray="4 4" vector-effect="non-scaling-stroke"/>`;
+  h += `<line x1="0" x2="${W}" y1="${H / 2}" y2="${H / 2}" stroke="var(--green-400)" stroke-dasharray="4 4" vector-effect="non-scaling-stroke"/>`;
   const fill = { inacc: 'var(--c-inacc)', mistake: 'var(--c-mistake)', blunder: 'var(--c-blunder)' };
   rows.forEach((r, i) => {
     if (!KEY_CLASSES.includes(r.cls) || pts[i + 1] == null) return;

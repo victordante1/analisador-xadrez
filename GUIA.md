@@ -65,7 +65,7 @@ Tudo no `localStorage` do navegador (`xa-games` e `xa-settings`). Use **Configur
 
 ## Design system
 
-O visual segue o sistema da Apple (HIG e kit iOS 26 "Liquid Glass"), em azul e branco:
+O visual segue o sistema da Apple (HIG e kit iOS 26 "Liquid Glass"), em verde e creme, as cores do tabuleiro de vinil de torneio (o do Fischer):
 
 - **Cores semânticas:** `--tint` (destaque único, #007AFF), `--label` / `--label-2..4` (texto), `--fill-1..4` (preenchimentos), `--bg` e `--bg-elevated` (fundo agrupado e cartões), `--destructive` (só em ações de apagar).
 - **Fonte:** Inter (sans serif próxima da SF Pro) em tudo, via `--font-display` e `--font-body`.
@@ -83,7 +83,7 @@ Abra `design-system.html` para ver todos os tokens e componentes (botões, campo
 
 ## Trocar cores e fontes
 
-Edite os tokens no topo de `css/style.css`. Para trocar a paleta inteira, basta mudar a escala `--blue-*` e `--tint`; para usar só a fonte do sistema (SF Pro no Mac/iPhone), tire `"Inter",` do começo de `--font-display` e `--font-body`.
+Edite os tokens no topo de `css/style.css`. Para trocar a paleta inteira, basta mudar a escala `--green-*` e `--tint`; para usar só a fonte do sistema (SF Pro no Mac/iPhone), tire `"Inter",` do começo de `--font-display` e `--font-body`.
 
 ## Créditos
 

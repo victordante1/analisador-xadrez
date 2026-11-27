@@ -45,7 +45,9 @@ const icon = (name, cls = 'icon') => `<svg class="${cls}" viewBox="0 0 24 24" ar
 
 const DEPTHS = [[8, '8 · rápida'], [10, '10 · leve'], [12, '12 · padrão'], [14, '14 · mais precisa'], [16, '16 · lenta']];
 const SEC_PER_POS = { 8: 0.03, 10: 0.05, 12: 0.1, 14: 0.25, 16: 0.7 }; // estimativa grosseira (WebAssembly)
-const DEFAULTS = { username: '', lichess: '', chesscom: '', depth: 12, arrow: true, evalbar: true, theme: 'classico', coords: true, orientation: 'mine', appearance: 'dark', live: true };
+/* Temas do tabuleiro: [valor, nome, casa clara, casa escura] (as cores de verdade ficam no css) */
+const BOARD_THEMES = [['normal', 'Normal', '#ebe4cc', '#4f8b5d'], ['claro', 'Claro', '#f4f0e2', '#a8c8a2'], ['contraste', 'Contraste', '#e8e1c8', '#2f6e40']];
+const DEFAULTS = { username: '', lichess: '', chesscom: '', depth: 12, arrow: true, evalbar: true, theme: 'normal', coords: true, orientation: 'mine', appearance: 'dark', live: true };
 
 function fmtDuration(s) {
   if (!isFinite(s)) return '—';
@@ -102,6 +104,8 @@ function refreshSummaries() {
   }
   if (changed) saveGames();
 }
+// Temas antigos (azuis) que não existem mais viram o Normal
+if (!BOARD_THEMES.some(t => t[0] === state.settings.theme)) state.settings.theme = 'normal';
 const saveSettings = () => { store.set('xa-settings', state.settings); applyTheme(); };
 function saveGames() {
   if (!store.set('xa-games', state.games)) toast('Não foi possível salvar: o armazenamento do navegador está cheio.');
@@ -785,7 +789,7 @@ function viewPartida(app, route) {
     lab.textContent = e ? fmtEval(e).replace('+', '') : '';
     lab.style.top = atBottom ? 'auto' : '4px';
     lab.style.bottom = atBottom ? '4px' : 'auto';
-    lab.style.color = whiteAdv ? 'var(--blue-900)' : '#fff';
+    lab.style.color = whiteAdv ? 'var(--green-900)' : '#fff';
   };
 
   /* ---------- Variante (lances testados) ---------- */
@@ -996,10 +1000,10 @@ function viewPartida(app, route) {
       else if (tool === 'flip') { rv.flip = !rv.flip; refresh(); }
       else if (tool === 'pgn') downloadFile(`${nameOf(h, 'w')}-vs-${nameOf(h, 'b')}.pgn`.replace(/[^\w.\-]+/g, '_'), rec.pgn, 'application/x-chess-pgn');
       else if (tool === 'theme') {
-        const order = ['classico', 'ceu', 'contraste'];
+        const order = BOARD_THEMES.map(t => t[0]);
         state.settings.theme = order[(order.indexOf(state.settings.theme) + 1) % order.length];
         saveSettings();
-        toast('Tema do tabuleiro: ' + { classico: 'Clássico', ceu: 'Céu', contraste: 'Contraste' }[state.settings.theme]);
+        toast('Tema do tabuleiro: ' + Object.fromEntries(BOARD_THEMES)[state.settings.theme]);
       }
     }
   });
@@ -1565,10 +1569,9 @@ function viewConfig(app) {
       <section class="card stack"><h2>Tabuleiro</h2>
         <div class="field"><span class="label">Tema do tabuleiro</span>
           <div class="themes" id="themes">
-            <button type="button" class="theme" data-theme="classico" aria-pressed="${s.theme === 'classico'}"><span class="sw">${swatch('#edf3ff', '#9fbbec')}</span>Clássico</button>
-            <button type="button" class="theme" data-theme="ceu" aria-pressed="${s.theme === 'ceu'}"><span class="sw">${swatch('#f7faff', '#c9daf8')}</span>Céu</button>
-            <button type="button" class="theme" data-theme="contraste" aria-pressed="${s.theme === 'contraste'}"><span class="sw">${swatch('#ffffff', '#3a63bd')}</span>Contraste</button>
-          </div></div>
+            ${BOARD_THEMES.map(([v, l, light, dark]) => `<button type="button" class="theme" data-theme="${v}" aria-pressed="${s.theme === v}"><span class="sw">${swatch(light, dark)}</span>${l}</button>`).join('')}
+          </div>
+          <p class="small muted">Verde e creme do tabuleiro de torneio. Normal é o meio-termo; Contraste é o vinil clássico, verde fechado.</p></div>
         <div class="opt"><div><b>Coordenadas nas bordas</b></div><label class="switch"><input type="checkbox" data-k="coords"${s.coords ? ' checked' : ''} aria-label="Coordenadas nas bordas"><span></span></label></div>
         <div class="field"><span class="label">Orientação padrão</span>
           <div class="seg" id="orient"><button type="button" data-o="white" aria-pressed="${s.orientation === 'white'}">Brancas embaixo</button><button type="button" data-o="mine" aria-pressed="${s.orientation === 'mine'}">Minha cor embaixo</button></div></div>
