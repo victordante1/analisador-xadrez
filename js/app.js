@@ -1109,11 +1109,55 @@ function viewPartida(app, route) {
   };
   const stopGhost = d => { d.alive = false; if (d.raf) cancelAnimationFrame(d.raf); };
   const removeGhost = d => { stopGhost(d); if (d.ghost) d.ghost.remove(); document.body.classList.remove('dragging'); };
+  /* A peça volta deslizando para a casa de origem e "pousa" (perde o balanço). */
+  const returnPiece = d => {
+    stopGhost(d);
+    const c = squareCenter(d.from);
+    ui.returning = d.from;
+    repaintSelection();
+    d.img.animate([{ transform: d.img.style.transform }, { transform: 'scale(1) rotate(0deg)' }], { duration: 180, easing: EASE_OUT, fill: 'forwards' });
+    const back = d.ghost.animate([{ transform: d.ghost.style.transform }, { transform: at(d, c.x, c.y) }], { duration: 180, easing: EASE_OUT, fill: 'forwards' });
+    // Termina uma vez só: no fim da animação, por um tempo-limite, ou se outra peça for pega no meio
+    let done = false, timer = 0;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      back.cancel();
+      removeGhost(d);
+      if (ui.returning === d.from) ui.returning = null;
+      ui.finishReturn = null;
+      repaintSelection();
+    };
+    timer = setTimeout(finish, 400);
+    back.onfinish = finish;
+    ui.finishReturn = finish;
+  };
+  /* Cancela o arraste (botão direito ou Esc enquanto segura a peça), como no chess.com:
+     a peça volta para a origem e sai da seleção. O botão esquerdo continua apertado,
+     mas os próximos movimentos são ignorados porque ui.drag fica vazio. */
+  const cancelDrag = () => {
+    const d = ui.drag;
+    if (!d) return false;
+    ui.drag = null; ui.hover = null;
+    ui.sel = null; ui.targets = [];
+    setHoverSquare(boardSvg(), null);
+    ui.noMenuUntil = performance.now() + 800; // o clique direito não abre o menu do navegador
+    returnPiece(d);
+    return true;
+  };
+  // Durante o arraste o cursor pode estar fora do tabuleiro: o menu do botão direito é bloqueado na página toda
+  const onMenu = e => { if (ui.drag || performance.now() < (ui.noMenuUntil || 0)) e.preventDefault(); };
+  // Com o esquerdo apertado, o navegador não dispara pointerdown para o direito; o mousedown serve de reserva
+  const onMouseDown = e => { if (e.button === 2 && ui.drag) { e.preventDefault(); cancelDrag(); } };
+  document.addEventListener('contextmenu', onMenu, true);
+  document.addEventListener('mousedown', onMouseDown, true);
 
   if (canPlay) {
     boardEl.addEventListener('contextmenu', e => e.preventDefault());
     boardEl.addEventListener('pointerdown', e => {
-      if ($('.promo', app) || ui.returning) return;
+      if ($('.promo', app)) return;
+      if (ui.finishReturn) ui.finishReturn(); // uma peça ainda voltando pousa na hora, e o clique novo vale
       const sq = sqAt(e.clientX, e.clientY);
       if (!sq) return;
       if (e.button === 2) { // botão direito: começa uma seta (arrastando) ou marca a casa (clicando)
@@ -1146,6 +1190,8 @@ function viewPartida(app, route) {
       }
       const d = ui.drag;
       if (!d || e.pointerId !== d.id) return;
+      // Outro botão apertado com o esquerdo (o direito chega aqui como mudança de botões): cancela
+      if (e.buttons & 2) { cancelDrag(); return; }
       d.px = e.clientX; d.py = e.clientY; // o quadro seguinte usa a posição mais recente
       if (!d.moved && Math.hypot(e.clientX - d.x, e.clientY - d.y) >= 4) d.moved = true;
       if (d.moved) {
@@ -1168,15 +1214,7 @@ function viewPartida(app, route) {
       if (d.moved) {
         const sq = cancel ? null : sqAt(e.clientX, e.clientY);
         if (sq && ui.targets.some(t => t.sq === sq)) { removeGhost(d); ui.dropped = true; return tryMove(d.from, sq); }
-        // Soltou fora de um lance válido: a peça volta deslizando e "pousa" (perde o balanço)
-        stopGhost(d);
-        const c = squareCenter(d.from);
-        ui.returning = d.from;
-        repaintSelection();
-        d.img.animate([{ transform: d.img.style.transform }, { transform: 'scale(1) rotate(0deg)' }], { duration: 180, easing: EASE_OUT, fill: 'forwards' });
-        const back = d.ghost.animate([{ transform: d.ghost.style.transform }, { transform: at(d, c.x, c.y) }], { duration: 180, easing: EASE_OUT, fill: 'forwards' });
-        back.onfinish = () => { removeGhost(d); ui.returning = null; repaintSelection(); };
-        return;
+        return returnPiece(d); // soltou fora de um lance válido
       }
       // Foi só um clique: a peça volta para a casa e fica selecionada (ou sai da seleção se já estava)
       removeGhost(d);
@@ -1189,6 +1227,7 @@ function viewPartida(app, route) {
 
   const onKey = e => {
     if (/INPUT|TEXTAREA|SELECT/.test(e.target.tagName) || $('#modal-root').children.length || $('.promo', app)) return;
+    if (ui.drag) { if (e.key === 'Escape') cancelDrag(); return; } // segurando uma peça: só o Esc vale
     if (e.key === 'ArrowLeft') { e.preventDefault(); step(-1); }
     else if (e.key === 'ArrowRight') { e.preventDefault(); step(1); }
     else if (e.key === 'Home') { e.preventDefault(); go(0); }
@@ -1211,6 +1250,8 @@ function viewPartida(app, route) {
     if (raf) cancelAnimationFrame(raf);
     if (ui.drag && ui.drag.ghost) { ui.drag.alive = false; ui.drag.ghost.remove(); }
     document.body.classList.remove('dragging');
+    document.removeEventListener('contextmenu', onMenu, true);
+    document.removeEventListener('mousedown', onMouseDown, true);
     if (liveSF) liveSF.stop();
   };
   if (tab === 'detalhes' && liveSF) liveSF.stop();

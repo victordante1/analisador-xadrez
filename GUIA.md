@@ -53,6 +53,7 @@ Na aba **Revisão** de uma partida, clique ou arraste qualquer peça para jogar 
 
 - As peças deslizam ao avançar ou voltar lances (inclusive o roque); na captura, a peça capturada encolhe e some por baixo, e reaparece ao voltar o lance. Funciona em qualquer mudança de um lance: setas, teclado, clique, linhas do Stockfish.
 - A peça é pega já no clique (sem esperar o mouse andar): sai da casa, cresce um pouco e encaixa no cursor em ~100 ms. No ar ela fica "pendurada": inclina conforme a velocidade do mouse, balança de leve ao parar e tem um vaivém suave. A casa de origem fica com a peça transparente e a casa embaixo do cursor ganha um contorno. Soltando num lance válido a peça assenta no lugar; soltando fora, ela volta deslizando.
+- Para desistir no meio do arraste (como no chess.com): clique com o **botão direito** sem soltar o esquerdo, ou aperte **Esc**. A peça volta para a casa de origem e nenhum lance é jogado.
 - Durante o arraste o tabuleiro não é redesenhado (só a seleção e o contorno mudam, com `paintSelection` e `setHoverSquare`), e a física usa o tempo real, então fica igual em telas de 60, 120 ou 144 Hz.
 - Tudo em `animateBoard()` (`js/board.js`) e no trecho "Tabuleiro" de `viewPartida` (`js/app.js`). Quem prefere menos movimento no sistema (prefers-reduced-motion) não vê as animações.
 
