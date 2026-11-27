@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Design System</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
+  <script>
+    // Aplica o tema claro/escuro antes de desenhar a página (evita piscar).
+    (function () {
+      var a = "auto";
+      try { a = (JSON.parse(localStorage.getItem("xa-settings")) || {}).appearance || "dark"; /* padrão: dark mode */ } catch (e) {}
+      var dark = a === "dark" || (a === "auto" && matchMedia("(prefers-color-scheme: dark)").matches);
+      document.documentElement.dataset.appearance = dark ? "dark" : "light";
+    })();
+  </script>
+  <style>
+    /* Só desta página de referência */
+    .ds section { margin-top: var(--sp-12); }
+    .ds section > h2 { margin-bottom: var(--sp-4); }
+    .ds-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: var(--sp-3); }
+    .chip { display: grid; gap: var(--sp-2); padding: var(--sp-3); background: var(--bg-elevated); border-radius: var(--r-lg); box-shadow: var(--shadow-1); }
+    .chip i { display: block; height: 56px; border-radius: var(--r-md); box-shadow: inset 0 0 0 1px var(--separator); }
+    .chip code, .ds code { font: 12px/16px var(--font-mono); color: var(--label-2); }
+    .type-row { display: grid; grid-template-columns: 140px minmax(0, 1fr); gap: var(--sp-4); align-items: baseline; padding: var(--sp-3) 0; border-bottom: 1px solid var(--separator); }
+    .type-row:last-child { border-bottom: 0; }
+    .space-row { display: flex; align-items: center; gap: var(--sp-3); }
+    .space-row i { display: block; height: 16px; background: var(--tint); border-radius: 4px; }
+    .radius-box { height: 72px; background: var(--tint-fill); box-shadow: inset 0 0 0 1.5px var(--tint); }
+    .glass-demo { position: relative; padding: var(--sp-8); border-radius: var(--r-xl); overflow: hidden; background: linear-gradient(135deg, var(--blue-300), var(--blue-700)); min-height: 220px; display: grid; place-items: center; }
+    .glass-demo::before { content: ""; position: absolute; width: 180px; height: 180px; border-radius: 50%; background: #fff; opacity: .55; left: 12%; top: -40px; }
+    .glass-demo .glass { position: relative; padding: var(--sp-5) var(--sp-6); border-radius: var(--r-xl); max-width: 340px; }
+    .static-modal { position: static; animation: none; }
+  </style>
+</head>
+<body>
+  <main class="app ds">
+    <header class="page-head">
+      <a class="back-link" href="index.html">‹ Analisador</a>
+      <h1>Design System</h1>
+      <p class="lead">Base no sistema da Apple (HIG e kit iOS 26): cores semânticas, escala de tipo do Dynamic Type, grade de 8 pt, alvos de toque de 44 pt, material de vidro e controles em pílula. Os valores ficam no <code>:root</code> de <code>css/style.css</code>; o tema escuro, em <code>:root[data-appearance="dark"]</code>.</p>
+      <div class="seg inline" id="ds-appearance" role="group" aria-label="Tema" style="margin-top: var(--sp-4)"><button type="button" data-a="dark">Dark mode</button><button type="button" data-a="light">Light mode</button></div>
+    </header>
+
+    <section>
+      <h2>Princípios</h2>
+      <div class="ds-grid" style="grid-template-columns: repeat(auto-fill, minmax(240px, 1fr))">
+        <div class="card stack-sm"><h3>Clareza</h3><p class="muted">Texto legível em todos os tamanhos, ícones precisos e uma única cor de destaque para o que é interativo.</p></div>
+        <div class="card stack-sm"><h3>Deferência</h3><p class="muted">A interface some para o tabuleiro aparecer: superfícies brancas, vidro translúcido e poucas bordas.</p></div>
+        <div class="card stack-sm"><h3>Profundidade</h3><p class="muted">Camadas e sombras suaves dizem o que está por cima; o movimento usa mola para dar sensação física.</p></div>
+      </div>
+    </section>
+
+    <section>
+      <h2>Cores</h2>
+      <p class="muted" style="margin-bottom: var(--sp-4)">Use os papéis semânticos (<code>--label</code>, <code>--fill-*</code>, <code>--tint</code>) em vez de valores fixos.</p>
+      <div class="ds-grid" id="colors"></div>
+    </section>
+
+    <section>
+      <h2>Tipografia</h2>
+      <p class="muted" style="margin-bottom: var(--sp-4)">Tudo em Inter, uma sans serif próxima da SF Pro da Apple. Tamanhos, entrelinhas e espaçamento entre letras seguem o Dynamic Type (tamanho Large).</p>
+      <div class="card" id="type"></div>
+    </section>
+
+    <section>
+      <h2>Espaçamento e raios</h2>
+      <div class="ds-grid" style="grid-template-columns: repeat(auto-fill, minmax(320px, 1fr))">
+        <div class="card stack" id="spaces"><h3>Grade de 8 pt</h3></div>
+        <div class="card stack"><h3>Raios</h3><div class="ds-grid" id="radii" style="grid-template-columns: repeat(auto-fill, minmax(90px, 1fr))"></div></div>
+      </div>
+    </section>
+
+    <section>
+      <h2>Botões</h2>
+      <div class="card stack">
+        <div class="row">
+          <button class="btn btn-primary">Preenchido</button>
+          <button class="btn btn-soft">Tingido</button>
+          <button class="btn">Cinza</button>
+          <button class="btn btn-plain">Só texto</button>
+          <button class="btn btn-danger">Destrutivo</button>
+          <button class="btn btn-primary" disabled>Desativado</button>
+        </div>
+        <div class="row">
+          <button class="btn btn-primary btn-lg btn-display">Grande (display)</button>
+          <button class="btn btn-soft btn-sm">Pequeno</button>
+          <button class="btn btn-icon" aria-label="Ícone"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+        </div>
+        <p class="small muted">Altura mínima de 44 pt; todos em pílula. <code>.btn .btn-primary .btn-soft .btn-plain .btn-danger .btn-lg .btn-sm .btn-icon .btn-block .btn-display</code></p>
+      </div>
+    </section>
+
+    <section>
+      <h2>Controles</h2>
+      <div class="ds-grid" style="grid-template-columns: repeat(auto-fill, minmax(320px, 1fr))">
+        <div class="card stack">
+          <div class="field"><label class="label" for="i1">Campo de texto</label><input id="i1" class="input" placeholder="Seu usuário no Lichess"><span class="help">Texto de ajuda em footnote.</span></div>
+          <div class="field"><label class="label" for="s1">Seleção</label><select id="s1" class="select"><option>Profundidade 12</option><option>Profundidade 16</option></select></div>
+        </div>
+        <div class="card stack">
+          <div class="seg" role="group" aria-label="Exemplo"><button aria-pressed="true">Colar</button><button aria-pressed="false">Arquivo</button><button aria-pressed="false">Link</button></div>
+          <div class="opt"><div><b>Seta do melhor lance</b><span>Chave 51 × 31</span></div><label class="switch"><input type="checkbox" checked><span></span></label></div>
+          <div class="opt"><div><b>Barra de avaliação</b><span>Desligada</span></div><label class="switch"><input type="checkbox"><span></span></label></div>
+          <div class="progress"><i style="width: 62%"></i></div>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <h2>Etiquetas de classificação</h2>
+      <div class="card row">
+        <span class="tag t-book">Teórico</span><span class="tag t-best">Melhor</span><span class="tag t-good">Bom</span>
+        <span class="tag t-inacc">Imprecisão</span><span class="tag t-mistake">Erro</span><span class="tag t-blunder">Erro grave</span>
+        <span class="pill">12</span>
+      </div>
+    </section>
+
+    <section>
+      <h2>Materiais</h2>
+      <div class="glass-demo"><div class="glass stack-sm"><h3>Liquid Glass</h3><p class="muted">Fundo branco a 72 %, desfoque de 16 px e saturação de 180 %, com borda clara por dentro. Use em elementos que flutuam sobre o conteúdo: navbar, aviso e folhas.</p></div></div>
+    </section>
+
+    <section>
+      <h2>Folha de ação</h2>
+      <p class="muted" style="margin-bottom: var(--sp-4)">Igual à Action Sheet do kit iOS: raio 34, respiro 14, título e mensagem em 17 pt, ações em pílulas de 48 pt com a destrutiva em vermelho. Gerada por <code>confirmModal()</code> em <code>js/app.js</code>.</p>
+      <div class="modal static-modal">
+        <div class="modal-text"><h2>Um título curto é melhor</h2><p>A mensagem deve ser uma frase curta e completa.</p></div>
+        <div class="actions"><button class="btn btn-danger">Destrutiva</button><button class="btn">Ação 2</button><button class="btn">Ação 3</button></div>
+      </div>
+    </section>
+
+    <section>
+      <h2>Movimento</h2>
+      <div class="card stack-sm">
+        <div class="kv"><span>Rápido (hover, cor)</span><b><code>--dur-fast</code> 150 ms</b></div>
+        <div class="kv"><span>Padrão</span><b><code>--dur</code> 250 ms</b></div>
+        <div class="kv"><span>Entrada de folhas e avisos</span><b><code>--dur-slow</code> 400 ms</b></div>
+        <div class="kv"><span>Curva de mola</span><b><code>--ease-spring</code> cubic-bezier(.32, .72, 0, 1)</b></div>
+        <div class="kv"><span>Ao pressionar</span><b>escala 0,97</b></div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const css = getComputedStyle(document.documentElement);
+    const v = n => css.getPropertyValue(n).trim();
+    const colors = ['--tint', '--tint-fill', '--destructive', '--label', '--label-2', '--label-3', '--fill-1', '--fill-2', '--fill-3', '--fill-4', '--separator', '--bg', '--bg-elevated',
+      '--c-book', '--c-best', '--c-good', '--c-inacc', '--c-mistake', '--c-blunder',
+      '--blue-50', '--blue-100', '--blue-200', '--blue-300', '--blue-400', '--blue-500', '--blue-600', '--blue-700', '--blue-800', '--blue-900', '--blue-950'];
+    document.getElementById('colors').innerHTML = colors.map(n => `<div class="chip"><i style="background:var(${n})"></i><b class="small">${n}</b><code>${v(n)}</code></div>`).join('');
+
+    const type = [['Large Title', 'type-large-title', '34/41'], ['Title 1', 'type-title-1', '28/34'], ['Title 2', 'type-title-2', '22/28'], ['Title 3', 'type-title-3', '20/25'],
+      ['Headline', 'type-headline', '17/22 · 600'], ['Body', 'type-body', '17/22'], ['Callout', 'type-callout', '16/21'], ['Subhead', 'type-subhead', '15/20'],
+      ['Footnote', 'type-footnote', '13/18'], ['Caption 1', 'type-caption-1', '12/16'], ['Caption 2', 'type-caption-2', '11/13']];
+    document.getElementById('type').innerHTML = type.map(([n, c, s]) => `<div class="type-row"><div><b class="small">${n}</b><br><code>${s}</code></div><div class="${c}">Cavalo em f3, xeque!</div></div>`).join('');
+
+    document.getElementById('spaces').insertAdjacentHTML('beforeend', ['--sp-1', '--sp-2', '--sp-3', '--sp-4', '--sp-6', '--sp-8', '--sp-12'].map(n => `<div class="space-row"><code style="width:70px">${n}</code><i style="width:var(${n})"></i><span class="small muted">${v(n)}</span></div>`).join(''));
+    document.getElementById('radii').innerHTML = ['--r-xs', '--r-sm', '--r-md', '--r-lg', '--r-xl', '--r-sheet', '--r-pill'].map(n => `<div class="stack-sm"><div class="radius-box" style="border-radius:var(${n})"></div><code>${n}</code></div>`).join('');
+
+    // Alternar o tema só nesta página (não muda a configuração do analisador)
+    const root = document.documentElement, ap = document.getElementById('ds-appearance');
+    const markTheme = () => ap.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset.a === root.dataset.appearance));
+    ap.addEventListener('click', e => {
+      const b = e.target.closest('[data-a]');
+      if (!b) return;
+      root.dataset.appearance = b.dataset.a;
+      markTheme();
+      document.getElementById('colors').querySelectorAll('code').forEach((c, i) => { c.textContent = getComputedStyle(root).getPropertyValue(colors[i]).trim(); });
+    });
+    markTheme();
+
+    document.querySelectorAll('.seg:not(#ds-appearance) button').forEach(b => b.addEventListener('click', () => {
+      b.parentElement.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b));
+    }));
+  </script>
+</body>
+</html>

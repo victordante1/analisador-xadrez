@@ -1,0 +1,89 @@
+# Guia do Analisador de Partidas
+
+Site estático (HTML + CSS + JS puro) que analisa partidas de xadrez com o Stockfish rodando no navegador.
+
+## Como abrir
+
+- **Mais simples:** dê dois cliques em `index.html`.
+- **Se o motor não carregar** abrindo direto: dê dois cliques em `iniciar-servidor.bat` (usa o Python) e acesse http://localhost:8000.
+
+Precisa de internet: o chess.js, o Stockfish e as fontes vêm de CDNs (cdnjs e Google Fonts).
+
+## Estrutura
+
+```
+index.html        estrutura da página + navbar fixa (ícones e tooltips)
+design-system.html referência visual dos tokens e componentes
+css/style.css     todo o visual; cores e fontes ficam nos tokens do :root
+js/data.js        peças (cburnett), tabela de aberturas e partida de exemplo
+js/analysis.js    leitura de PGN, classificação dos lances, precisão e fases
+js/engine.js      Stockfish 10 num Web Worker (WebAssembly, com asm.js como reserva)
+js/board.js       desenho do tabuleiro e do gráfico de avaliação (SVG)
+js/app.js         roteador, telas e a fila de análise
+```
+
+## Telas (rotas)
+
+| Rota | Tela |
+|---|---|
+| `#/` | Início |
+| `#/nova` | Nova análise: colar PGN, enviar arquivo, link do Lichess, importar do Lichess/Chess.com |
+| `#/analisando` | Progresso da análise |
+| `#/partida/:id` | Revisão lance a lance (`/detalhes` = gráfico e resumo) |
+| `#/partidas` | Livro de partidas |
+| `#/estatisticas` | Estatísticas |
+| `#/config` | Configurações |
+
+## Testar lances com o Stockfish ao vivo
+
+Na aba **Revisão** de uma partida, clique ou arraste qualquer peça para jogar um lance a partir da posição exibida.
+
+- Se for o lance que aconteceu na partida, a revisão só avança. Se for outro, começa uma **variante** (aparece em cima, com "Voltar à partida").
+- O card **Stockfish ao vivo** mostra a avaliação e as 3 melhores linhas enquanto o motor aprofunda (até a profundidade 22). Clique numa linha para jogar o primeiro lance dela. A chave do card liga e desliga a análise (fica salva).
+- Cada lance testado ganha a mesma nota da análise da partida (cor, símbolo e precisão), calculada na mesma profundidade da análise, para as notas serem comparáveis.
+- Setas ← → andam dentro da variante; Home/End, os lances-chave ou clicar num lance da partida voltam para ela.
+
+### Setas e casas marcadas (botão direito)
+
+- **Arrastar com o botão direito** de uma casa para outra desenha uma seta (em "L" no salto do cavalo). **Clicar com o botão direito** numa casa marca a casa.
+- Cores: sem tecla, seta laranja e casa vermelha; **Shift** verde, **Ctrl/⌘** vermelho, **Alt** azul. Repetir a mesma marcação apaga; com outra tecla, troca a cor.
+- Um clique esquerdo no tabuleiro, Esc ou mudar de posição apagam as marcações.
+
+### Animações do tabuleiro
+
+- As peças deslizam ao avançar ou voltar lances (inclusive o roque); na captura, a peça capturada encolhe e some por baixo, e reaparece ao voltar o lance. Funciona em qualquer mudança de um lance: setas, teclado, clique, linhas do Stockfish.
+- A peça é pega já no clique (sem esperar o mouse andar): sai da casa, cresce um pouco e encaixa no cursor em ~100 ms. No ar ela fica "pendurada": inclina conforme a velocidade do mouse, balança de leve ao parar e tem um vaivém suave. A casa de origem fica com a peça transparente e a casa embaixo do cursor ganha um contorno. Soltando num lance válido a peça assenta no lugar; soltando fora, ela volta deslizando.
+- Durante o arraste o tabuleiro não é redesenhado (só a seleção e o contorno mudam, com `paintSelection` e `setHoverSquare`), e a física usa o tempo real, então fica igual em telas de 60, 120 ou 144 Hz.
+- Tudo em `animateBoard()` (`js/board.js`) e no trecho "Tabuleiro" de `viewPartida` (`js/app.js`). Quem prefere menos movimento no sistema (prefers-reduced-motion) não vê as animações.
+
+Por dentro: `LiveAnalyzer` em `js/engine.js` é um segundo Stockfish (separado do que analisa as partidas) que cancela a busca a cada mudança de posição. A regra de nota é `classifyMove()` em `js/analysis.js`, usada pelos dois. O motor ao vivo é encerrado ao sair da página da partida.
+
+## Onde os dados ficam
+
+Tudo no `localStorage` do navegador (`xa-games` e `xa-settings`). Use **Configurações → Exportar base** para guardar uma cópia.
+
+## Design system
+
+O visual segue o sistema da Apple (HIG e kit iOS 26 "Liquid Glass"), em azul e branco:
+
+- **Cores semânticas:** `--tint` (destaque único, #007AFF), `--label` / `--label-2..4` (texto), `--fill-1..4` (preenchimentos), `--bg` e `--bg-elevated` (fundo agrupado e cartões), `--destructive` (só em ações de apagar).
+- **Fonte:** Inter (sans serif próxima da SF Pro) em tudo, via `--font-display` e `--font-body`.
+- **Tipo:** escala do Dynamic Type (`--t-large-title` … `--t-caption-2`, com `--ls-*` para o espaçamento entre letras). Use `font: var(--t-body) var(--font-body)` ou as classes `.type-*`.
+- **Grade de 8 pt:** `--sp-1` (4 px) a `--sp-12` (48 px); alvo de toque mínimo `--tap` (44 px).
+- **Raios:** `--r-xs` a `--r-sheet` (34 px) e `--r-pill`.
+- **Vidro:** `--glass-bg`, `--glass-blur`, `--glass-rim`, `--glass-shadow` ou a classe `.glass` (navbar, aviso e folha de ação usam).
+- **Dark mode (padrão):** os mesmos tokens com outros valores em `:root[data-appearance="dark"]`. Em **Configurações → Aparência** dá para escolher Dark mode, Light mode ou Automático (segue o sistema). Ao criar um componente, use só tokens (nada de `#fff` fixo) e ele funciona nos dois temas.
+- **Animações:** cada ícone da navbar tem a sua ao clicar (`.nav-btn.tap`); as páginas entram deslizando (`page-fwd` / `page-back`) ou subindo (`page-tab`), escolhido em `render()` no `js/app.js`.
+- **Navbar:** fixa embaixo em todas as telas. Na página de uma partida a tela tem altura fixa (`body.game-page`): os controles do jogo ficam presos no painel e só o miolo rola, então nada se desloca ao passar os lances.
+- **Cor da classificação:** cada uma tem a sua cor de sistema da Apple (`--c-book` marrom, `--c-best` verde, `--c-good` menta, `--c-inacc` amarelo, `--c-mistake` laranja, `--c-blunder` vermelho; o texto por cima usa `--on-c-*`). Aparece na bolinha antes de cada lance na lista e selo no canto da casa de destino no tabuleiro (`.bd-*`).
+- **Movimento:** `--dur-fast` / `--dur` / `--dur-slow` e a curva de mola `--ease-spring`.
+
+Abra `design-system.html` para ver todos os tokens e componentes (botões, campos, segmentado, chave, etiquetas, vidro, folha de ação).
+
+## Trocar cores e fontes
+
+Edite os tokens no topo de `css/style.css`. Para trocar a paleta inteira, basta mudar a escala `--blue-*` e `--tint`; para usar só a fonte do sistema (SF Pro no Mac/iPhone), tire `"Inter",` do começo de `--font-display` e `--font-body`.
+
+## Créditos
+
+Stockfish.js 10 (GPLv3) · chess.js 0.10.3 (BSD) · peças cburnett (CC BY-SA 3.0) · Inter (Google Fonts).
