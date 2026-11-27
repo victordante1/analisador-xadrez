@@ -508,6 +508,50 @@ button { cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .status-row b { color: var(--label); font-weight: 500; }
 .status-row .err, .err { color: var(--destructive); font-weight: 500; }
 
+/* ---------- Buscar online (Lichess / Chess.com) ----------
+   Lista de partidas que se seleciona tocando; cada linha mostra a cor jogada,
+   o adversário, ritmo, abertura, resultado e data. */
+.srch-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2); }
+.srch-speed { flex-wrap: wrap; }
+.srch-speed button { padding-inline: 12px; }
+.srch-bar { display: flex; gap: var(--sp-2); }
+.srch-bar .input { flex: 1; min-width: 0; }
+.srch-bar .btn { flex: none; }
+#srch-status:empty { display: none; }
+.srch-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; max-height: 480px; overflow: auto; overscroll-behavior: contain; }
+.srch-list:empty { display: none; }
+.srch-item {
+  width: 100%; display: grid; grid-template-columns: 20px 12px minmax(0, 1fr) auto; align-items: center; gap: var(--sp-3);
+  padding: 10px var(--sp-3); border: 0; border-radius: var(--r-md); background: var(--fill-4);
+  color: inherit; font: inherit; text-align: left; cursor: pointer;
+  transition: background var(--dur-fast), transform var(--dur) var(--ease-spring);
+}
+.srch-item:hover { background: var(--fill-3); }
+.srch-item:active { transform: scale(.985); }
+.srch-item[aria-pressed="true"] { background: var(--tint-fill); }
+.srch-check {
+  width: 20px; height: 20px; border-radius: 50%; box-sizing: border-box;
+  border: 1.5px solid var(--label-4); background: var(--bg-elevated);
+  transition: background-color var(--dur-fast), border-color var(--dur-fast);
+}
+.srch-item[aria-pressed="true"] .srch-check {
+  border-color: transparent;
+  background: var(--tint) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18'%3E%3Cpath d='M5 9.2 7.8 12 13 6.5' fill='none' stroke='%23fff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 20px no-repeat;
+}
+.srch-side { width: 12px; height: 12px; border-radius: 3px; box-sizing: border-box; border: 1.5px solid var(--label-3); }
+.srch-side.w { background: #ffffff; }
+.srch-side.b { background: #1c1c1e; }
+.srch-main { display: grid; gap: 2px; min-width: 0; }
+.srch-main b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.srch-main .pelo { font-weight: 400; }
+.srch-meta { font: var(--t-footnote) var(--font-body); letter-spacing: var(--ls-footnote); color: var(--label-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.srch-end { display: grid; justify-items: end; gap: 4px; }
+.srch-flag { color: var(--tint); font-weight: 600; }
+.r-win { background: var(--tint-fill); color: var(--tint); }
+.r-loss { background: rgba(255, 59, 48, .14); color: var(--destructive); }
+.r-draw { background: var(--fill-2); color: var(--label-2); }
+.srch-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-3); }
+
 /* ---------- Analisando ---------- */
 .anal-grid { display: grid; grid-template-columns: 412px minmax(0, 1fr); gap: var(--sp-10); align-items: start; }
 .anal-board { display: grid; grid-template-columns: 14px minmax(0, 1fr); gap: var(--sp-3); }

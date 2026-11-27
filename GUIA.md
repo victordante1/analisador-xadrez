@@ -16,6 +16,7 @@ index.html        estrutura da página + navbar fixa (ícones e tooltips)
 design-system.html referência visual dos tokens e componentes
 css/style.css     todo o visual; cores e fontes ficam nos tokens do :root
 js/data.js        peças (cburnett), tabela de aberturas e partida de exemplo
+js/online.js      busca de partidas no Lichess e no Chess.com (APIs públicas)
 js/analysis.js    leitura de PGN, classificação dos lances, precisão e fases
 js/engine.js      Stockfish 10 num Web Worker (WebAssembly, com asm.js como reserva)
 js/board.js       desenho do tabuleiro e do gráfico de avaliação (SVG)
@@ -27,7 +28,7 @@ js/app.js         roteador, telas e a fila de análise
 | Rota | Tela |
 |---|---|
 | `#/` | Início |
-| `#/nova` | Nova análise: colar PGN, enviar arquivo, link do Lichess, importar do Lichess/Chess.com |
+| `#/nova` | Nova análise: buscar partidas de qualquer jogador no Lichess ou no Chess.com (filtro por ritmo, várias de uma vez), colar PGN ou enviar arquivo |
 | `#/analisando` | Progresso da análise |
 | `#/partida/:id` | Revisão lance a lance (`/detalhes` = gráfico e resumo) |
 | `#/partidas` | Livro de partidas |

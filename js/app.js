@@ -92,7 +92,7 @@ function confirmModal({ title, text, confirm = 'Confirmar', cancel = 'Cancelar',
 const state = {
   games: store.get('xa-games', []).filter(r => r && r.id && r.pgn && Array.isArray(r.evals)),
   settings: { ...DEFAULTS, ...store.get('xa-settings', {}) },
-  ui: { novaTab: 'colar', pgnText: '', depth: null, side: 'both', q: '', statsUser: null },
+  ui: { novaTab: 'buscar', pgnText: '', depth: null, side: 'both', q: '', statsUser: null },
 };
 /* O resumo salvo é derivado das avaliações: recalcula quando a regra de classificação muda. */
 const SUMMARY_VERSION = 2;
@@ -332,11 +332,11 @@ function viewNova(app) {
   if (u.depth == null) u.depth = s.depth;
   app.innerHTML = `
   <a class="back-link" href="#/">${icon('back')} Voltar para o início</a>
-  <header class="page-head"><h1>Nova análise</h1><p class="lead">Cole o PGN da partida ou envie um arquivo exportado do Lichess, Chess.com ou de outro lugar.</p></header>
+  <header class="page-head"><h1>Nova análise</h1><p class="lead">Busque partidas no Lichess ou no Chess.com, cole o PGN ou envie um arquivo.</p></header>
   <div class="nova-grid">
     <div class="stack" style="gap:12px">
       <div class="seg inline" role="group" aria-label="Origem da partida" id="src-tabs">
-        <button type="button" data-tab="colar">Colar PGN</button><button type="button" data-tab="arquivo">Enviar arquivo</button><button type="button" data-tab="link">Link da partida</button>
+        <button type="button" data-tab="buscar">Buscar online</button><button type="button" data-tab="colar">Colar PGN</button><button type="button" data-tab="arquivo">Enviar arquivo</button>
       </div>
       <div class="stack" style="gap:8px" data-pane="colar">
         <textarea id="pgn" class="pgn-area" spellcheck="false" placeholder="${esc('[Event "Partida casual"]\n[White "fulaninhodetal"]\n[Black "jaymemiranda"]\n[Result "0-1"]\n\n1. d4 Nf6 2. c4 c5 3. d5 e6 …')}"></textarea>
@@ -346,22 +346,25 @@ function viewNova(app) {
       <div data-pane="arquivo">
         <div class="dropzone big" data-drop>${icon('upload')}<b>Arraste um ou mais arquivos .pgn</b><span class="small">ou</span><label class="btn" for="file">Escolher arquivo</label></div>
       </div>
-      <div class="card stack" data-pane="link">
-        <div class="field">
-          <label class="label" for="link">Link de uma partida do Lichess</label>
-          <div class="row" style="flex-wrap:nowrap"><input id="link" class="input" placeholder="https://lichess.org/abcd1234"><button type="button" class="btn btn-soft" id="fetch-link">Buscar</button></div>
-          <span class="help">No Chess.com, abra a partida, use Compartilhar → PGN e cole o texto na aba “Colar PGN”.</span>
-        </div>
-        <hr class="divider">
-        <div class="field">
-          <span class="label">Suas últimas partidas</span>
-          <div class="row">
-            <button type="button" class="btn" id="imp-lichess">Lichess${s.lichess ? ' · ' + esc(s.lichess) : ''}</button>
-            <button type="button" class="btn" id="imp-chesscom">Chess.com${s.chesscom ? ' · ' + esc(s.chesscom) : ''}</button>
+      <div class="card stack" data-pane="buscar">
+        <div class="srch-top">
+          <div class="seg inline" id="srch-site" role="group" aria-label="Site">
+            <button type="button" data-site="lichess">Lichess</button><button type="button" data-site="chesscom">Chess.com</button>
           </div>
-          <span class="help">Importa as 5 partidas mais recentes. Configure seus usuários em <a href="#/config">Configurações</a>.</span>
+          <div class="seg inline srch-speed" id="srch-speed" role="group" aria-label="Ritmo">
+            ${SPEEDS.map(([v, l]) => `<button type="button" data-speed="${v}">${l}</button>`).join('')}
+          </div>
         </div>
-        <p class="small" id="link-status"></p>
+        <form class="srch-bar" id="srch-form">
+          <input id="srch-user" class="input" placeholder="Usuário ou link de uma partida do Lichess" autocomplete="off" spellcheck="false" aria-label="Usuário">
+          <button type="submit" class="btn btn-primary" id="srch-go">Buscar</button>
+        </form>
+        <p class="small muted" id="srch-status" aria-live="polite"></p>
+        <ul class="srch-list" id="srch-list"></ul>
+        <div class="srch-foot" id="srch-foot" hidden>
+          <div class="row"><button type="button" class="btn btn-sm" id="srch-more">Carregar mais</button><button type="button" class="btn btn-sm" id="srch-all">Selecionar todas</button></div>
+          <button type="button" class="btn btn-soft" id="srch-add" disabled>Adicionar à análise</button>
+        </div>
       </div>
       <input type="file" id="file" accept=".pgn,.txt,text/plain" multiple hidden>
     </div>
@@ -418,7 +421,6 @@ function viewNova(app) {
     for (const f of files) t += (t ? '\n\n' : '') + (await f.text()).trim();
     if (t) addText(t, `${files.length} arquivo(s) carregado(s)`);
   };
-  const status = (msg, err) => { const el = $('#link-status'); el.textContent = msg; el.className = 'small' + (err ? ' err' : ' muted'); };
 
   setTab(u.novaTab);
   setSide(u.side);
@@ -435,47 +437,140 @@ function viewNova(app) {
   }
   $('#sample').addEventListener('click', () => { ta.value = ''; addText(SAMPLE_PGN, 'Partida de exemplo carregada'); });
 
-  $('#fetch-link').addEventListener('click', async () => {
-    const m = $('#link').value.match(/lichess\.org\/(?:embed\/)?(?:game\/export\/)?([a-zA-Z0-9]{8})/);
-    if (!m) return status('Cole um link do Lichess, por exemplo https://lichess.org/abcd1234.', true);
-    status('Buscando a partida…');
+  /* ---------- Buscar online (js/online.js) ----------
+     O estado fica em state.ui.srch para a lista continuar lá ao trocar de página. */
+  const sr = u.srch || (u.srch = { site: s.lichess || !s.chesscom ? 'lichess' : 'chesscom', speed: 'all', user: '', items: [], sel: new Set(), src: null, busy: false, msg: '', err: false });
+  const srStatus = (msg, err) => {
+    sr.msg = msg; sr.err = !!err;
+    const el = $('#srch-status');
+    if (el) { el.textContent = msg; el.className = 'small ' + (err ? 'err' : 'muted'); }
+  };
+  const defaultUser = site => (site === 'chesscom' ? s.chesscom : s.lichess) || s.username || '';
+  const userInput = $('#srch-user');
+  userInput.value = sr.user || defaultUser(sr.site);
+  const pressed = (sel, attr, v) => { for (const b of $$(sel + ' button')) b.setAttribute('aria-pressed', String(b.dataset[attr] === v)); };
+  const fmtDate = ms => {
+    const d = new Date(ms), now = new Date();
+    const o = d.getFullYear() === now.getFullYear() ? { day: 'numeric', month: 'short' } : { day: 'numeric', month: 'short', year: 'numeric' };
+    return d.toLocaleDateString('pt-BR', o).replace(/\./g, '');
+  };
+  const RES = { win: ['Vitória', 'r-win'], loss: ['Derrota', 'r-loss'], draw: ['Empate', 'r-draw'] };
+  const renderSearch = () => {
+    if (!$('#srch-list')) return;
+    pressed('#srch-site', 'site', sr.site);
+    pressed('#srch-speed', 'speed', sr.speed);
+    $('#srch-go').disabled = sr.busy;
+    const saved = pgnLinks(state.games.map(g => g.pgn).join('\n')), listed = pgnLinks(ta.value);
+    $('#srch-list').innerHTML = sr.items.map((g, i) => {
+      const [rl, rc] = RES[g.result];
+      const key = normUrl(g.url);
+      const flag = listed.has(key) ? 'Na lista' : saved.has(key) ? 'Já analisada' : '';
+      const meta = [g.speed + (g.clock ? ' ' + g.clock : ''), g.opening, g.moves ? g.moves + ' lances' : ''].filter(Boolean).join(' · ');
+      return `<li><button type="button" class="srch-item" data-i="${i}" aria-pressed="${sr.sel.has(i)}">
+        <span class="srch-check" aria-hidden="true"></span>
+        <span class="srch-side ${g.me}" title="${esc(g.mine.name)} jogou de ${g.me === 'w' ? 'brancas' : 'pretas'}"></span>
+        <span class="srch-main"><b>${esc(g.opp.name)}${g.opp.rating ? ` <span class="pelo">(${g.opp.rating})</span>` : ''}</b><span class="srch-meta">${esc(meta)}</span></span>
+        <span class="srch-end"><span class="tag ${rc}">${rl}</span><span class="small ${flag ? 'srch-flag' : 'faint'}">${flag || fmtDate(g.date)}</span></span>
+      </button></li>`;
+    }).join('');
+    $('#srch-foot').hidden = !sr.items.length;
+    $('#srch-more').hidden = !sr.src || sr.src.done;
+    $('#srch-more').disabled = sr.busy;
+    $('#srch-more').textContent = sr.busy ? 'Carregando…' : 'Carregar mais';
+    $('#srch-all').textContent = sr.items.length && sr.sel.size === sr.items.length ? 'Limpar seleção' : 'Selecionar todas';
+    const n = sr.sel.size;
+    $('#srch-add').disabled = !n;
+    $('#srch-add').textContent = n ? `Adicionar ${n} partida${n > 1 ? 's' : ''}` : 'Adicionar à análise';
+    srStatus(sr.msg, sr.err);
+  };
+  const siteName = () => (sr.site === 'chesscom' ? 'Chess.com' : 'Lichess');
+  const loadPage = async () => {
+    const src = sr.src;
+    sr.busy = true;
+    renderSearch();
     try {
-      const res = await fetch(`https://lichess.org/game/export/${m[1]}?clocks=true&evals=false&opening=true`, { headers: { Accept: 'application/x-chess-pgn' } });
-      if (!res.ok) throw new Error(res.status);
-      addText(await res.text(), 'Partida importada do Lichess');
-      status('');
-    } catch (e) { status('Não foi possível buscar essa partida no Lichess.', true); }
+      const page = await src.next();
+      if (sr.src !== src) return; // outra busca começou no meio
+      sr.items.push(...page);
+      const n = sr.items.length;
+      srStatus(n ? `${n} partida${n > 1 ? 's' : ''} de ${sr.user} no ${siteName()}. Toque nas que quiser analisar.` : `Nenhuma partida de ${sr.user} nesse ritmo.`);
+    } catch (e) {
+      if (sr.src !== src) return;
+      srStatus(e instanceof OnlineError ? e.message : 'Não foi possível buscar as partidas.', true);
+    } finally {
+      if (sr.src === src) { sr.busy = false; renderSearch(); }
+    }
+  };
+  const search = async () => {
+    const q = userInput.value.trim();
+    if (!q) { srStatus(`Digite um usuário do ${siteName()}.`, true); return userInput.focus(); }
+    // Link de uma partida do Lichess: importa direto
+    const id = lichessGameId(q);
+    if (id) {
+      srStatus('Buscando a partida…');
+      try {
+        const res = await fetch(`https://lichess.org/game/export/${id}?clocks=true&evals=false&opening=true`, { headers: { Accept: 'application/x-chess-pgn' } });
+        if (!res.ok) throw new Error(res.status);
+        const pgn = await res.text();
+        srStatus('');
+        userInput.value = sr.user;
+        addText(pgn, 'Partida importada do Lichess');
+      } catch (e) { srStatus('Não foi possível buscar essa partida no Lichess.', true); }
+      return;
+    }
+    if (/chess\.com\//i.test(q)) return srStatus('O Chess.com não libera uma partida pelo link. Busque pelo usuário de um dos jogadores.', true);
+    if (/[^\w-]/.test(q)) return srStatus('Usuário inválido: use só letras, números, - e _.', true);
+    sr.user = q; sr.items = []; sr.sel = new Set();
+    sr.src = createSource(sr.site, q, sr.speed);
+    srStatus(`Buscando partidas de ${q} no ${siteName()}…`);
+    await loadPage();
+  };
+  $('#srch-form').addEventListener('submit', e => { e.preventDefault(); search(); });
+  $('#srch-site').addEventListener('click', e => {
+    const b = e.target.closest('[data-site]');
+    if (!b || b.dataset.site === sr.site) return;
+    // Troca o usuário sugerido se o campo ainda estiver vazio ou com o do outro site
+    const typed = userInput.value.trim();
+    if (!typed || typed === defaultUser(sr.site)) userInput.value = defaultUser(b.dataset.site);
+    sr.site = b.dataset.site; sr.items = []; sr.sel = new Set(); sr.src = null; sr.busy = false; sr.user = '';
+    srStatus('');
+    renderSearch();
+    if (userInput.value.trim()) search();
   });
-  $('#imp-lichess').addEventListener('click', async () => {
-    if (!s.lichess) return status('Defina seu usuário do Lichess em Configurações.', true);
-    status('Buscando suas partidas no Lichess…');
-    try {
-      const res = await fetch(`https://lichess.org/api/games/user/${encodeURIComponent(s.lichess)}?max=5&clocks=true&opening=true`, { headers: { Accept: 'application/x-chess-pgn' } });
-      if (!res.ok) throw new Error(res.status);
-      const t = await res.text();
-      if (!t.trim()) return status('Nenhuma partida encontrada para esse usuário.', true);
-      addText(t, `${splitPgns(t).length} partida(s) importada(s) do Lichess`);
-      status('');
-    } catch (e) { status('Não foi possível buscar as partidas no Lichess.', true); }
+  $('#srch-speed').addEventListener('click', e => {
+    const b = e.target.closest('[data-speed]');
+    if (!b || b.dataset.speed === sr.speed) return;
+    sr.speed = b.dataset.speed;
+    if (sr.user) { userInput.value = sr.user; search(); } else renderSearch();
   });
-  $('#imp-chesscom').addEventListener('click', async () => {
-    if (!s.chesscom) return status('Defina seu usuário do Chess.com em Configurações.', true);
-    status('Buscando suas partidas no Chess.com…');
-    try {
-      const base = `https://api.chess.com/pub/player/${encodeURIComponent(s.chesscom.toLowerCase())}/games/archives`;
-      const arch = await (await fetch(base)).json();
-      const urls = (arch.archives || []).slice(-2).reverse();
-      let games = [];
-      for (const u2 of urls) {
-        if (games.length >= 5) break;
-        const data = await (await fetch(u2)).json();
-        games = games.concat((data.games || []).filter(g => g.pgn).reverse());
-      }
-      if (!games.length) return status('Nenhuma partida encontrada para esse usuário.', true);
-      addText(games.slice(0, 5).map(g => g.pgn.trim()).join('\n\n'), `${Math.min(5, games.length)} partida(s) importada(s) do Chess.com`);
-      status('');
-    } catch (e) { status('Não foi possível buscar as partidas no Chess.com.', true); }
+  $('#srch-list').addEventListener('click', e => {
+    const b = e.target.closest('.srch-item');
+    if (!b) return;
+    const i = +b.dataset.i;
+    if (sr.sel.has(i)) sr.sel.delete(i); else sr.sel.add(i);
+    renderSearch();
   });
+  $('#srch-more').addEventListener('click', () => { if (sr.src && !sr.busy) loadPage(); });
+  $('#srch-all').addEventListener('click', () => {
+    sr.sel = sr.sel.size === sr.items.length ? new Set() : new Set(sr.items.map((_, i) => i));
+    renderSearch();
+  });
+  $('#srch-add').addEventListener('click', () => {
+    const picked = [...sr.sel].sort((a, b) => a - b).map(i => sr.items[i]);
+    if (!picked.length) return;
+    const listed = pgnLinks(ta.value);
+    const fresh = picked.filter(g => !listed.has(normUrl(g.url)));
+    sr.sel = new Set();
+    if (!fresh.length) { toast('Essas partidas já estão na lista'); return renderSearch(); }
+    // Se todas foram jogadas com a mesma cor, já marca "Seu lado na partida"
+    const sides = new Set(fresh.map(g => g.me));
+    if (sides.size === 1) setSide([...sides][0]);
+    const n = fresh.length;
+    addText(fresh.map(g => g.pgn).join('\n\n'), `${n} partida${n > 1 ? 's' : ''} de ${sr.user} adicionada${n > 1 ? 's' : ''}`);
+  });
+  renderSearch();
+  // Ao voltar para a aba, atualiza as marcas "Na lista" (o PGN pode ter mudado)
+  $("#src-tabs").addEventListener("click", () => { if (u.novaTab === "buscar") renderSearch(); });
 
   $('#go').addEventListener('click', () => {
     const err = $('#go-err');
