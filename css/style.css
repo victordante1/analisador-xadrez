@@ -479,6 +479,26 @@ button { cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .home-title p { margin-top: var(--sp-2); color: var(--label-2); font: var(--t-body) var(--font-body); letter-spacing: var(--ls-body); }
 .home-board { width: min(400px, 100%); padding: var(--sp-3); background: var(--bg-elevated); border-radius: var(--r-xl); box-shadow: var(--shadow-2); }
 .home-board .board { box-shadow: none; }
+/* Recapitulação da última partida (clicável: abre a análise) */
+.home-board.replay { display: grid; gap: var(--sp-3); color: inherit; text-decoration: none; transition: transform var(--dur) var(--ease), box-shadow var(--dur) var(--ease); }
+.home-board.replay:hover { transform: translateY(-3px); box-shadow: var(--shadow-2), 0 16px 32px -12px rgba(0, 0, 0, .3); }
+.home-board.replay:focus-visible { outline: 3px solid var(--tint); outline-offset: 3px; }
+.replay-head, .replay-foot { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); padding: 0 var(--sp-1); }
+.replay-kicker { font: var(--t-footnote) var(--font-body); font-weight: 600; color: var(--label-2); }
+.replay-open { display: inline-flex; align-items: center; gap: 2px; font: var(--t-footnote) var(--font-body); font-weight: 600; color: var(--tint); opacity: 0; transition: opacity var(--dur-fast); }
+.replay-open .icon { width: 14px; height: 14px; }
+.home-board.replay:hover .replay-open, .home-board.replay:focus-visible .replay-open { opacity: 1; }
+@media (hover: none) { .replay-open { opacity: 1; } }
+.replay-who { display: grid; min-width: 0; }
+.replay-who b { font: var(--t-subhead) var(--font-body); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.replay-who span { font: var(--t-footnote) var(--font-body); color: var(--label-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.replay-move { flex: none; display: grid; justify-items: end; font: var(--t-headline) var(--font-body); font-variant-numeric: tabular-nums; text-align: right; }
+.replay-move b { font-weight: 600; }
+.replay-move sup { margin-left: 2px; font-size: 11px; font-weight: 700; }
+.replay-move sup.s-inacc { color: var(--c-inacc-text); } .replay-move sup.s-mistake { color: var(--c-mistake); } .replay-move sup.s-blunder { color: var(--c-blunder); }
+.replay-cls { display: inline-flex; align-items: center; gap: 6px; font: var(--t-caption-1) var(--font-body); color: var(--label-2); }
+.replay-progress { height: 3px; margin: 0 var(--sp-1); border-radius: 2px; background: var(--fill-3); overflow: hidden; }
+.replay-progress i { display: block; height: 100%; width: 0; background: var(--tint); border-radius: inherit; transition: width 400ms var(--ease); }
 .recent { width: min(760px, 100%); display: grid; gap: var(--sp-3); margin-top: var(--sp-3); }
 .recent-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: var(--sp-3); }
 .game-card {

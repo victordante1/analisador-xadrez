@@ -393,9 +393,21 @@ function gameCard(r) {
 }
 function viewHome(app) {
   const recent = sortedGames().slice(0, 3);
+  const last = recent[0], a = last ? getAnalysis(last) : null;
+  const replay = a && a.g.moves.length ? { rec: last, a } : null;
+  const h = replay ? last.headers : null;
   app.innerHTML = `<section class="home">
     <div class="home-title"><h1>Analisador de Partidas</h1><p>Cole uma partida, deixe o Stockfish trabalhar e veja onde a vantagem mudou de lado.</p></div>
-    <div class="home-board">${boardSVG(new Chess().fen(), { coords: state.settings.coords })}</div>
+    ${replay ? `<a class="home-board replay" href="#/partida/${esc(last.id)}" aria-label="Abrir a análise de ${esc(nameOf(h, 'w'))} × ${esc(nameOf(h, 'b'))}">
+        <div class="replay-head"><span class="replay-kicker">Última partida analisada</span><span class="replay-open">Abrir análise ${icon('next')}</span></div>
+        <div id="home-board">${boardSVG(new Chess().fen(), { coords: state.settings.coords })}</div>
+        <div class="replay-foot">
+          <div class="replay-who"><b>${esc(nameOf(h, 'w'))} × ${esc(nameOf(h, 'b'))}</b><span>${esc(h.Result || '*')} · ${esc(last.opening)}</span></div>
+          <span class="replay-move" id="replay-move"></span>
+        </div>
+        <div class="replay-progress"><i id="replay-bar"></i></div>
+      </a>`
+      : `<div class="home-board">${boardSVG(new Chess().fen(), { coords: state.settings.coords })}</div>`}
     <div class="row" style="justify-content:center">
       <a class="btn btn-primary btn-lg btn-display" href="#/nova">Nova análise</a>
       <a class="btn btn-soft btn-lg" href="#/analisando" id="home-job" hidden></a>
@@ -403,6 +415,48 @@ function viewHome(app) {
     ${recent.length ? `<div class="recent"><div class="between"><h3>Últimas partidas</h3><a class="small" href="#/partidas/${ALL_BOOK}">Ver todas</a></div><div class="recent-list">${recent.map(gameCard).join('')}</div></div>` : ''}
   </section>`;
   updateHomeJob();
+  if (replay) startReplay(replay);
+}
+/* Recapitulação da última partida na home: os lances passam sozinhos, com a nota de cada um,
+   e recomeçam do início ao chegar no fim. Pausa quando a aba não está visível. */
+function startReplay({ rec, a }) {
+  const { g, rows } = a, n = g.moves.length;
+  const mineBlack = rec.side === 'b' || (isMe(g.headers.Black) && !isMe(g.headers.White));
+  const flip = state.settings.orientation === 'mine' && mineBlack;
+  const STEP = 1100, HOLD_END = 3200, HOLD_START = 1400;
+  let ply = 0, timer = 0, stopped = false;
+  const draw = animate => {
+    const box = $('#home-board');
+    if (!box) return;
+    const m = ply > 0 ? g.moves[ply - 1] : null, r = ply > 0 ? rows[ply - 1] : null;
+    box.innerHTML = boardSVG(g.fens[ply], { flip, last: m, coords: state.settings.coords, badge: m && r ? { sq: m.to, cls: r.cls } : null, popBadge: true });
+    if (animate && m) {
+      const mv = new Chess(g.fens[ply - 1]).move({ from: m.from, to: m.to, promotion: m.lan[4] });
+      if (mv) {
+        const rank = mv.color === 'w' ? '1' : '8';
+        animateBoard($('svg', box), {
+          from: mv.from, to: mv.to, reverse: false,
+          captured: mv.captured ? { sq: mv.flags.includes('e') ? mv.to[0] + mv.from[1] : mv.to, piece: (mv.color === 'w' ? 'b' : 'w') + mv.captured.toUpperCase() } : null,
+          rook: mv.flags.includes('k') ? { from: 'h' + rank, to: 'f' + rank } : mv.flags.includes('q') ? { from: 'a' + rank, to: 'd' + rank } : null,
+        }, flip);
+      }
+    }
+    $('#replay-move').innerHTML = m
+      ? `<b>${moveNum(ply, m.color)} ${esc(m.san)}${r && CLS_SYM[r.cls] ? `<sup class="s-${r.cls}">${CLS_SYM[r.cls]}</sup>` : ''}</b>${r ? `<span class="replay-cls">${clsDot(r)}${CLS_LABEL[r.cls]}</span>` : ''}`
+      : '<b>Posição inicial</b><span class="replay-cls">lance a lance</span>';
+    $('#replay-bar').style.width = (ply / n * 100) + '%';
+  };
+  const tick = () => {
+    if (stopped) return;
+    if (document.hidden) { timer = setTimeout(tick, 600); return; }
+    if (ply >= n) { ply = 0; draw(false); timer = setTimeout(tick, HOLD_START); return; }
+    ply++;
+    draw(true);
+    timer = setTimeout(tick, ply >= n ? HOLD_END : STEP);
+  };
+  draw(false);
+  timer = setTimeout(tick, HOLD_START);
+  cleanup = () => { stopped = true; clearTimeout(timer); };
 }
 function updateHomeJob() {
   const b = $('#home-job');
