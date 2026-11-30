@@ -1,22 +1,32 @@
 /* =========================================================
-   Motor Stockfish 10 (stockfish.js, GPLv3) rodando num Web Worker.
+   Motor Stockfish (stockfish.js, GPLv3) rodando num Web Worker.
    O worker é criado a partir de um Blob que importa o script do CDN,
    assim funciona tanto num servidor local quanto abrindo o index.html direto.
-   Tenta a versão WebAssembly (mais rápida) e cai para a asm.js se falhar.
+   Tenta o Stockfish 19 (WebAssembly, rede neural "lite", uma thread — não precisa
+   de cabeçalhos especiais no servidor). Se falhar, cai para o Stockfish 10
+   em WebAssembly e, por último, em asm.js.
    ========================================================= */
 'use strict';
 
+const SF19_BASE = 'https://cdn.jsdelivr.net/npm/stockfish@19.0.1/bin/';
 const SF_BASE = 'https://cdnjs.cloudflare.com/ajax/libs/stockfish.js/10.0.2/';
+const ENGINE_LABEL = { sf19: 'Stockfish 19', wasm: 'Stockfish 10 (WebAssembly)', asm: 'Stockfish 10 (asm.js)' };
 
 class Engine {
   constructor() {
     this.worker = null;
     this.listener = null; // recebe cada linha UCI
     this.onFail = null;
-    this.kind = null; // 'wasm' | 'asm'
+    this.kind = null; // 'sf19' | 'wasm' | 'asm'
   }
 
   static makeWorker(kind) {
+    if (kind === 'sf19') {
+      // O Stockfish 19 lê o endereço do .wasm do "#" da URL do worker.
+      const src = `importScripts('${SF19_BASE}stockfish-19-lite-single.js');`;
+      const url = URL.createObjectURL(new Blob([src], { type: 'application/javascript' }));
+      return new Worker(url + '#' + encodeURIComponent(SF19_BASE + 'stockfish-19-lite-single.wasm'));
+    }
     // A versão WebAssembly procura "stockfish.wasm" relativo ao worker (que é um Blob),
     // então redirecionamos esse fetch para o arquivo no CDN.
     const src = kind === 'wasm'
@@ -46,6 +56,7 @@ class Engine {
 
   async init() {
     if (typeof WebAssembly === 'object') {
+      try { await this.boot('sf19'); return; } catch (e) { this.terminate(); }
       try { await this.boot('wasm'); return; } catch (e) { this.terminate(); }
     }
     await this.boot('asm');
@@ -94,7 +105,7 @@ class Engine {
    Avaliações saem no formato da partida: [cp|null, mate|null, melhorUci], do ponto de vista das brancas.
    ========================================================= */
 class LiveAnalyzer {
-  constructor({ lines = 3, maxDepth = 22 } = {}) {
+  constructor({ lines = 3, maxDepth = 26 } = {}) {
     this.lines = lines;
     this.maxDepth = maxDepth;
     this.engine = null;

@@ -12,10 +12,10 @@ Site para analisar partidas de xadrez direto no navegador, com o Stockfish. Feit
 
 Abra o `index.html` no navegador. Se o motor não carregar, rode o `iniciar-servidor.bat` (precisa do Python) e acesse http://localhost:8000.
 
-Precisa de internet: o chess.js, o Stockfish e a fonte vêm de CDNs.
+Precisa de internet: o chess.js, o Stockfish e a fonte vêm de CDNs (o Stockfish 19 vem do jsDelivr, ~1,8 MB na primeira vez).
 
 Mais detalhes sobre a estrutura, as telas e o design system no [GUIA.md](GUIA.md).
 
 ## Créditos
 
-Stockfish.js 10 (GPLv3) · chess.js 0.10.3 (BSD) · peças cburnett (CC BY-SA 3.0) · fonte Inter (Google Fonts).
+Stockfish.js 19 (GPLv3) · chess.js 0.10.3 (BSD) · peças cburnett (CC BY-SA 3.0) · fonte Inter (Google Fonts).

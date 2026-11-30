@@ -43,8 +43,8 @@ const ICON = {
 };
 const icon = (name, cls = 'icon') => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICON[name]}</svg>`;
 
-const DEPTHS = [[8, '8 · rápida'], [10, '10 · leve'], [12, '12 · padrão'], [14, '14 · mais precisa'], [16, '16 · lenta']];
-const SEC_PER_POS = { 8: 0.03, 10: 0.05, 12: 0.1, 14: 0.25, 16: 0.7 }; // estimativa grosseira (WebAssembly)
+const DEPTHS = [[8, '8 · rápida'], [10, '10 · leve'], [12, '12 · padrão'], [14, '14 · mais precisa'], [16, '16 · forte'], [18, '18 · muito forte (lenta)'], [20, '20 · máxima (bem lenta)']];
+const SEC_PER_POS = { 8: 0.03, 10: 0.05, 12: 0.08, 14: 0.12, 16: 0.3, 18: 0.8, 20: 1.5 }; // estimativa grosseira (Stockfish 19)
 /* Temas do tabuleiro: [valor, nome, casa clara, casa escura] (as cores de verdade ficam no css) */
 const BOARD_THEMES = [['normal', 'Normal', '#ebe4cc', '#4f8b5d'], ['claro', 'Claro', '#f4f0e2', '#a8c8a2'], ['contraste', 'Contraste', '#e8e1c8', '#2f6e40']];
 const DEFAULTS = { username: '', lichess: '', chesscom: '', depth: 12, arrow: true, evalbar: true, theme: 'normal', coords: true, orientation: 'mine', appearance: 'dark', live: true };
@@ -200,7 +200,7 @@ async function startJob(pgns, depth, side) {
       notify();
     }
   } catch (e) {
-    job.error = 'Não foi possível carregar o motor Stockfish. Ele vem da internet (cdnjs): confira a conexão e tente de novo.';
+    job.error = 'Não foi possível carregar o motor Stockfish. Ele vem da internet (jsDelivr/cdnjs): confira a conexão e tente de novo.';
     if (engine) engine.terminate();
     engine = null;
   }
@@ -381,7 +381,7 @@ function viewNova(app) {
       </div>
       <hr class="divider">
       <div class="stack-sm">
-        <div class="kv"><span>Motor</span><b>Stockfish 10 (no navegador)</b></div>
+        <div class="kv"><span>Motor</span><b>Stockfish 19 (no navegador)</b></div>
         <div class="kv"><span>Partidas detectadas</span><b id="kv-games">0</b></div>
         <div class="kv"><span>Tempo estimado</span><b id="kv-time">—</b></div>
       </div>
@@ -639,7 +639,7 @@ function updateAnalisando() {
     ? (g ? `Posição ${job.ply} de ${job.positions} · profundidade ${job.depth} · ${fmtDuration(left * rate).replace('≈', 'cerca de')} restantes` : 'Carregando o motor Stockfish (só na primeira vez)…')
     : `${job.savedIds.length} partida(s) analisada(s) e salva(s).${job.errors.length ? ' Problemas: ' + job.errors.join('; ') : ''}`;
   const st = job.steps, label = {
-    engine: st.engine === 'done' ? `Motor Stockfish carregado${engine && engine.kind ? ' (' + (engine.kind === 'wasm' ? 'WebAssembly' : 'asm.js') + ')' : ''}` : 'Carregando o motor Stockfish…',
+    engine: st.engine === 'done' ? `Motor carregado${engine && engine.kind ? ': ' + ENGINE_LABEL[engine.kind] : ''}` : 'Carregando o motor Stockfish…',
     read: job.readInfo || 'Lendo o PGN',
     eval: 'Avaliando posições…',
     classify: 'Classificando lances e calculando a precisão',
@@ -1014,7 +1014,7 @@ function viewPartida(app, route) {
     const fen = curFen(), key = fkey(fen);
     ui.live = null; ui.liveKey = key; ui.liveDone = false;
     if (!liveOn() || new Chess(fen).game_over()) { if (liveSF) liveSF.stop(); paintLive(); return; }
-    if (!liveSF) liveSF = new LiveAnalyzer({ lines: 3, maxDepth: 22 });
+    if (!liveSF) liveSF = new LiveAnalyzer({ lines: 3, maxDepth: 26 });
     const pre = [];
     if (rv.var && rv.var.idx > 0) { const bf = varFen(rv.var.idx - 1); if (!rv.cache.has(fkey(bf))) pre.push(bf); }
     paintLive();
@@ -1577,7 +1577,7 @@ function viewEstatisticas(app) {
     <div id="stats"></div>
     <div class="calc-notes"><b>Como os indicadores são calculados</b>
       <span>Precisão calculada pela fórmula de chance de vitória do Lichess, em versão simplificada. Imprecisão, erro e erro grave = perda de 5, 10 e 15 pontos de chance de vitória.</span>
-      <span>Motor: Stockfish.js 10 (GPLv3) · Regras: chess.js (BSD) · Peças: cburnett (CC BY-SA 3.0)</span></div>`;
+      <span>Motor: Stockfish.js 19 (GPLv3) · Regras: chess.js (BSD) · Peças: cburnett (CC BY-SA 3.0)</span></div>`;
   const apply = () => { state.ui.statsUser = $('#me').value.trim(); renderStats(); };
   $('#apply').addEventListener('click', apply);
   $('#me').addEventListener('keydown', e => { if (e.key === 'Enter') apply(); });
@@ -1678,7 +1678,7 @@ function viewConfig(app) {
       </section>
     </div>
   </div>
-  <p class="credits">Motor: <a href="https://github.com/nmrugg/stockfish.js" target="_blank" rel="noopener">Stockfish.js 10</a> (GPLv3) · Regras: <a href="https://github.com/jhlywa/chess.js" target="_blank" rel="noopener">chess.js</a> (BSD) · Peças: cburnett (CC BY-SA 3.0) · Fonte: Inter.</p>`;
+  <p class="credits">Motor: <a href="https://github.com/nmrugg/stockfish.js" target="_blank" rel="noopener">Stockfish.js 19</a> (GPLv3) · Regras: <a href="https://github.com/jhlywa/chess.js" target="_blank" rel="noopener">chess.js</a> (BSD) · Peças: cburnett (CC BY-SA 3.0) · Fonte: Inter.</p>`;
 
   const saved = () => { saveSettings(); toast('Configurações salvas'); };
   for (const el of $$('[data-k]')) {

@@ -7,7 +7,7 @@ Site estático (HTML + CSS + JS puro) que analisa partidas de xadrez com o Stock
 - **Mais simples:** dê dois cliques em `index.html`.
 - **Se o motor não carregar** abrindo direto: dê dois cliques em `iniciar-servidor.bat` (usa o Python) e acesse http://localhost:8000.
 
-Precisa de internet: o chess.js, o Stockfish e as fontes vêm de CDNs (cdnjs e Google Fonts).
+Precisa de internet: o chess.js, o Stockfish e as fontes vêm de CDNs (cdnjs, jsDelivr e Google Fonts).
 
 ## Estrutura
 
@@ -18,7 +18,7 @@ css/style.css     todo o visual; cores e fontes ficam nos tokens do :root
 js/data.js        peças (cburnett), tabela de aberturas e partida de exemplo
 js/online.js      busca de partidas no Lichess e no Chess.com (APIs públicas)
 js/analysis.js    leitura de PGN, classificação dos lances, precisão e fases
-js/engine.js      Stockfish 10 num Web Worker (WebAssembly, com asm.js como reserva)
+js/engine.js      Stockfish 19 num Web Worker (WebAssembly lite, 1 thread; Stockfish 10 como reserva)
 js/board.js       desenho do tabuleiro e do gráfico de avaliação (SVG)
 js/app.js         roteador, telas e a fila de análise
 ```
@@ -40,7 +40,7 @@ js/app.js         roteador, telas e a fila de análise
 Na aba **Revisão** de uma partida, clique ou arraste qualquer peça para jogar um lance a partir da posição exibida.
 
 - Se for o lance que aconteceu na partida, a revisão só avança. Se for outro, começa uma **variante** (aparece em cima, com "Voltar à partida").
-- O card **Stockfish ao vivo** mostra a avaliação e as 3 melhores linhas enquanto o motor aprofunda (até a profundidade 22). Clique numa linha para jogar o primeiro lance dela. A chave do card liga e desliga a análise (fica salva).
+- O card **Stockfish ao vivo** mostra a avaliação e as 3 melhores linhas enquanto o motor aprofunda (até a profundidade 26). Clique numa linha para jogar o primeiro lance dela. A chave do card liga e desliga a análise (fica salva).
 - Cada lance testado ganha a mesma nota da análise da partida (cor, símbolo e precisão), calculada na mesma profundidade da análise, para as notas serem comparáveis.
 - Setas ← → andam dentro da variante; Home/End, os lances-chave ou clicar num lance da partida voltam para ela.
 
@@ -88,4 +88,4 @@ Edite os tokens no topo de `css/style.css`. Para trocar a paleta inteira, basta 
 
 ## Créditos
 
-Stockfish.js 10 (GPLv3) · chess.js 0.10.3 (BSD) · peças cburnett (CC BY-SA 3.0) · Inter (Google Fonts).
+Stockfish.js 19 (GPLv3) · chess.js 0.10.3 (BSD) · peças cburnett (CC BY-SA 3.0) · Inter (Google Fonts).
