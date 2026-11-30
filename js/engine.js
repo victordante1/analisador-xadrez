@@ -2,32 +2,105 @@
    Motor Stockfish (stockfish.js, GPLv3) rodando num Web Worker.
    O worker é criado a partir de um Blob que importa o script do CDN,
    assim funciona tanto num servidor local quanto abrindo o index.html direto.
-   Tenta o Stockfish 19 (WebAssembly, rede neural "lite", uma thread — não precisa
-   de cabeçalhos especiais no servidor). Se falhar, cai para o Stockfish 10
-   em WebAssembly e, por último, em asm.js.
+
+   Ordem de tentativa (o primeiro que carregar fica):
+   1. Stockfish 19 completo (rede neural grande, o mais forte; ~95 MB na primeira vez)
+   2. Stockfish 19 Lite (rede neural pequena, ~2 MB)
+   3. Stockfish 10 em WebAssembly e, por último, em asm.js
+   O Stockfish 19 vem do unpkg (o jsDelivr recusa o pacote por ser grande demais).
+   O .wasm é baixado uma vez aqui na página, guardado no Cache Storage quando o
+   navegador permite (servidor local), e entregue a cada worker por mensagem: assim
+   funciona também abrindo o index.html direto (file://), onde o worker não consegue
+   ler um blob: URL criado pela página.
    ========================================================= */
 'use strict';
 
-const SF19_BASE = 'https://cdn.jsdelivr.net/npm/stockfish@19.0.1/bin/';
+const SF19_BASE = 'https://unpkg.com/stockfish@19.0.1/bin/';
 const SF_BASE = 'https://cdnjs.cloudflare.com/ajax/libs/stockfish.js/10.0.2/';
-const ENGINE_LABEL = { sf19: 'Stockfish 19', wasm: 'Stockfish 10 (WebAssembly)', asm: 'Stockfish 10 (asm.js)' };
+const SF19_FILES = {
+  full: { js: 'stockfish-19-single.js', wasm: 'stockfish-19-single.wasm', mb: 95 },
+  lite: { js: 'stockfish-19-lite-single.js', wasm: 'stockfish-19-lite-single.wasm', mb: 2 },
+};
+const ENGINE_LABEL = { full: 'Stockfish 19', lite: 'Stockfish 19 Lite', wasm: 'Stockfish 10', asm: 'Stockfish 10 (asm.js)' };
+const ENGINE_ORDER = ['full', 'lite', 'wasm', 'asm'];
+
+/* Progresso do download do motor, para a interface mostrar enquanto carrega. */
+const engineLoad = { kind: null, loaded: 0, total: 0, fns: new Set() };
+const onEngineLoad = fn => { engineLoad.fns.add(fn); return () => engineLoad.fns.delete(fn); };
+function setEngineLoad(kind, loaded, total) {
+  Object.assign(engineLoad, { kind, loaded, total });
+  for (const fn of engineLoad.fns) { try { fn(engineLoad); } catch (e) { /* ignora */ } }
+}
+/* Texto curto do carregamento: "Baixando o Stockfish 19 (40 de 95 MB)…" */
+function engineLoadText() {
+  const k = engineLoad.kind;
+  if (!k) return 'Carregando o Stockfish…';
+  const mb = v => Math.round(v / 1048576);
+  const name = ENGINE_LABEL[k];
+  if (!engineLoad.loaded) return `Carregando o ${name}…`;
+  if (engineLoad.loaded >= engineLoad.total && engineLoad.total) return `Iniciando o ${name}…`;
+  const tot = engineLoad.total || (SF19_FILES[k] ? SF19_FILES[k].mb * 1048576 : 0);
+  return `Baixando o ${name} (${mb(engineLoad.loaded)} de ${mb(Math.max(tot, engineLoad.loaded))} MB, só na primeira vez)…`;
+}
+
+const wasmBlobs = {}; // kind -> Promise<Blob>, compartilhada entre os workers
+const SF19_FAKE_URL = 'https://stockfish-wasm.invalid/engine.wasm'; // endereço que o worker intercepta
+function sf19Wasm(kind) {
+  if (!wasmBlobs[kind]) {
+    wasmBlobs[kind] = (async () => {
+      const url = SF19_BASE + SF19_FILES[kind].wasm;
+      let cache = null, res = null;
+      try { if (self.caches && self.isSecureContext) { cache = await caches.open('stockfish-19.0.1'); res = await cache.match(url); } } catch (e) { cache = null; }
+      if (res) { setEngineLoad(kind, 1, 1); return await res.blob(); }
+      setEngineLoad(kind, 0, 0);
+      const net = await fetch(url);
+      if (!net.ok) throw new Error('HTTP ' + net.status);
+      const total = +net.headers.get('content-length') || 0;
+      let blob;
+      if (net.body && net.body.getReader) {
+        const reader = net.body.getReader(), chunks = [];
+        let loaded = 0, last = 0;
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          chunks.push(value); loaded += value.length;
+          if (loaded - last > 1048576) { last = loaded; setEngineLoad(kind, loaded, Math.max(total, loaded + 1)); }
+        }
+        blob = new Blob(chunks, { type: 'application/wasm' });
+      } else blob = await net.blob();
+      setEngineLoad(kind, blob.size, blob.size);
+      if (cache) { try { await cache.put(url, new Response(blob, { headers: { 'Content-Type': 'application/wasm' } })); } catch (e) { /* sem espaço: segue sem guardar */ } }
+      return blob;
+    })().catch(err => { delete wasmBlobs[kind]; throw err; });
+  }
+  return wasmBlobs[kind];
+}
 
 class Engine {
   constructor() {
     this.worker = null;
     this.listener = null; // recebe cada linha UCI
     this.onFail = null;
-    this.kind = null; // 'sf19' | 'wasm' | 'asm'
+    this.kind = null; // 'full' | 'lite' | 'wasm' | 'asm'
   }
 
-  static makeWorker(kind) {
-    if (kind === 'sf19') {
-      // O Stockfish 19 lê o endereço do .wasm do "#" da URL do worker.
-      const src = `importScripts('${SF19_BASE}stockfish-19-lite-single.js');`;
+  get label() { return this.kind ? ENGINE_LABEL[this.kind] : ''; }
+
+  static async makeWorker(kind) {
+    if (SF19_FILES[kind]) {
+      // O Stockfish 19 lê o endereço do .wasm do "#" da URL do worker e o busca com fetch.
+      // Esse fetch é interceptado e respondido com o arquivo que a página manda logo em seguida.
+      const wasm = await sf19Wasm(kind);
+      const src = `var _f=self.fetch.bind(self),_w=null,_q=[];
+self.addEventListener('message',function(e){if(e.data&&e.data.sfWasm){_w=e.data.sfWasm;_q.splice(0).forEach(function(f){f()});e.stopImmediatePropagation()}});
+self.fetch=function(u,o){if(String(u)==='${SF19_FAKE_URL}'){return new Promise(function(r){_w?r():_q.push(r)}).then(function(){return new Response(_w,{headers:{'Content-Type':'application/wasm'}})})}return _f(u,o)};
+importScripts('${SF19_BASE}${SF19_FILES[kind].js}');`;
       const url = URL.createObjectURL(new Blob([src], { type: 'application/javascript' }));
-      return new Worker(url + '#' + encodeURIComponent(SF19_BASE + 'stockfish-19-lite-single.wasm'));
+      const w = new Worker(url + '#' + encodeURIComponent(SF19_FAKE_URL));
+      w.postMessage({ sfWasm: wasm });
+      return w;
     }
-    // A versão WebAssembly procura "stockfish.wasm" relativo ao worker (que é um Blob),
+    // A versão WebAssembly do Stockfish 10 procura "stockfish.wasm" relativo ao worker (que é um Blob),
     // então redirecionamos esse fetch para o arquivo no CDN.
     const src = kind === 'wasm'
       ? `var _f=self.fetch.bind(self);self.fetch=function(u,o){if(typeof u==='string'&&/(^|\\/)stockfish\\.wasm$/.test(u))u='${SF_BASE}stockfish.wasm';return _f(u,o)};importScripts('${SF_BASE}stockfish.wasm.js');`
@@ -37,29 +110,32 @@ class Engine {
   }
 
   async boot(kind) {
-    this.worker = Engine.makeWorker(kind);
+    this.worker = await Engine.makeWorker(kind);
     this.worker.onmessage = e => {
-      for (const line of String(e.data).split('\n')) if (this.listener) this.listener(line.trim());
+      if (typeof e.data !== 'string') return; // avisos internos do motor (ex.: progresso)
+      for (const line of e.data.split('\n')) if (this.listener) this.listener(line.trim());
     };
     this.worker.onerror = ev => {
       ev.preventDefault();
       if (this.onFail) this.onFail(new Error(ev.message || 'Falha no motor'));
     };
-    const uciok = this.waitFor(l => l === 'uciok', 25000);
+    const uciok = this.waitFor(l => l === 'uciok', 60000);
     this.worker.postMessage('uci');
     await uciok;
-    const ready = this.waitFor(l => l === 'readyok', 25000);
+    const ready = this.waitFor(l => l === 'readyok', 60000);
     this.worker.postMessage('isready');
     await ready;
     this.kind = kind;
   }
 
   async init() {
-    if (typeof WebAssembly === 'object') {
-      try { await this.boot('sf19'); return; } catch (e) { this.terminate(); }
-      try { await this.boot('wasm'); return; } catch (e) { this.terminate(); }
+    let err = null;
+    for (const kind of ENGINE_ORDER) {
+      if (kind !== 'asm' && typeof WebAssembly !== 'object') continue;
+      try { await this.boot(kind); setEngineLoad(null, 0, 0); return; } catch (e) { err = e; this.terminate(); }
     }
-    await this.boot('asm');
+    setEngineLoad(null, 0, 0);
+    throw err || new Error('Falha no motor');
   }
 
   waitFor(pred, ms) {

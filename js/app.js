@@ -39,14 +39,18 @@ const ICON = {
   nextKey: '<path d="M5 6l6 6-6 6M12 6l6 6-6 6"/>',
   last: '<path d="M18 5v14M6 6l7 6-7 6"/>',
   review: '<path d="M12 3l7 3v6c0 4-3 7-7 9-4-2-7-5-7-9V6z"/><path d="m9 12 2 2 4-4"/>',
+  book: '<path d="M5 5.5A2.5 2.5 0 0 1 7.5 3H19v15H7.5A2.5 2.5 0 0 0 5 20.5z"/><path d="M5 20.5A2.5 2.5 0 0 1 7.5 18H19v3H7.5"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
   pawn: '<circle cx="12" cy="6.5" r="3"/><path d="M9.5 10.5h5l1.2 5.5H8.3zM6.5 20.5h11l-1.2-4.5H7.7z"/>',
 };
 const icon = (name, cls = 'icon') => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICON[name]}</svg>`;
 
 const DEPTHS = [[8, '8 · rápida'], [10, '10 · leve'], [12, '12 · padrão'], [14, '14 · mais precisa'], [16, '16 · forte'], [18, '18 · muito forte (lenta)'], [20, '20 · máxima (bem lenta)']];
-const SEC_PER_POS = { 8: 0.03, 10: 0.05, 12: 0.08, 14: 0.12, 16: 0.3, 18: 0.8, 20: 1.5 }; // estimativa grosseira (Stockfish 19)
+const SEC_PER_POS = { 8: 0.04, 10: 0.06, 12: 0.1, 14: 0.2, 16: 0.6, 18: 1.3, 20: 2.3 }; // estimativa grosseira (Stockfish 19 completo)
 /* Temas do tabuleiro: [valor, nome, casa clara, casa escura] (as cores de verdade ficam no css) */
 const BOARD_THEMES = [['normal', 'Normal', '#ebe4cc', '#4f8b5d'], ['claro', 'Claro', '#f4f0e2', '#a8c8a2'], ['contraste', 'Contraste', '#e8e1c8', '#2f6e40']];
+/* Motor que analisou uma partida. Análises antigas, de antes de registrar o motor, foram feitas com o Stockfish 10. */
+const engineOf = r => (r && r.engine ? ENGINE_LABEL[r.engine] || r.engine : 'Stockfish 10');
 const DEFAULTS = { username: '', lichess: '', chesscom: '', depth: 12, arrow: true, evalbar: true, theme: 'normal', coords: true, orientation: 'mine', appearance: 'dark', live: true };
 
 function fmtDuration(s) {
@@ -88,12 +92,57 @@ function confirmModal({ title, text, confirm = 'Confirmar', cancel = 'Cancelar',
   });
 }
 
+/* Folha de ação com várias escolhas: actions = [{ label, value, cls }]. Esc ou clique fora devolvem null. */
+function choiceModal({ title, text, actions, focus = 0 }) {
+  return new Promise(resolve => {
+    const root = $('#modal-root');
+    root.innerHTML = `<div class="modal-backdrop"><div class="modal" role="alertdialog" aria-modal="true" aria-labelledby="modal-title" aria-describedby="modal-text">
+      <div class="modal-text"><h2 id="modal-title">${esc(title)}</h2><p id="modal-text">${esc(text)}</p></div>
+      <div class="actions">${actions.map((a, i) => `<button class="btn ${a.cls || ''}" data-i="${i}">${esc(a.label)}</button>`).join('')}</div>
+    </div></div>`;
+    const close = v => { root.innerHTML = ''; document.removeEventListener('keydown', onKey); resolve(v); };
+    const onKey = e => { if (e.key === 'Escape') close(null); };
+    document.addEventListener('keydown', onKey);
+    $('.modal-backdrop', root).addEventListener('click', e => {
+      if (e.target.classList.contains('modal-backdrop')) return close(null);
+      const b = e.target.closest('[data-i]');
+      if (b) close(actions[+b.dataset.i].value);
+    });
+    $(`[data-i="${focus}"]`, root).focus();
+  });
+}
+
 /* ---------- Estado ---------- */
 const state = {
   games: store.get('xa-games', []).filter(r => r && r.id && r.pgn && Array.isArray(r.evals)),
   settings: { ...DEFAULTS, ...store.get('xa-settings', {}) },
-  ui: { novaTab: 'buscar', pgnText: '', depth: null, side: 'both', q: '', statsUser: null },
+  ui: { novaTab: 'buscar', pgnText: '', depth: null, side: 'both', q: '', statsUser: null, cfgDraft: null },
 };
+/* ---------- Livros ----------
+   state.books = [{ id, name, color, ids: [ids das partidas], createdAt }] em 'xa-books'.
+   "Todas as partidas" é um livro virtual (id 'todas') com todas as partidas salvas. */
+const ALL_BOOK = 'todas';
+const BOOK_COLORS = [['verde', 'Verde', '#2f6e40'], ['vinho', 'Vinho', '#7a2638'], ['marinho', 'Azul-marinho', '#26406b'], ['couro', 'Couro', '#7c4a24'], ['grafite', 'Grafite', '#34383a'], ['mostarda', 'Mostarda', '#9a7419']];
+const bookColor = c => (BOOK_COLORS.find(x => x[0] === c) || BOOK_COLORS[0])[2];
+state.books = store.get('xa-books', []).filter(b => b && b.id && b.name && Array.isArray(b.ids));
+const saveBooks = () => store.set('xa-books', state.books);
+const bookById = id => (id === ALL_BOOK ? { id: ALL_BOOK, name: 'Todas as partidas', color: 'verde', all: true, ids: [] } : state.books.find(b => b.id === id) || null);
+const bookGames = b => (b.all ? sortedGames() : sortedGames().filter(g => b.ids.includes(g.id)));
+const booksOf = gid => state.books.filter(b => b.ids.includes(gid));
+function newBook(name, color) {
+  const b = { id: 'b' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), name: name.trim().slice(0, 60), color, ids: [], createdAt: Date.now() };
+  state.books.push(b);
+  saveBooks();
+  return b;
+}
+function deleteGame(gid) {
+  state.games = state.games.filter(g => g.id !== gid);
+  for (const b of state.books) b.ids = b.ids.filter(x => x !== gid);
+  saveGames(); saveBooks();
+}
+/* Base exportada: { games, books }. Bases antigas eram só a lista de partidas. */
+const exportBase = () => JSON.stringify({ app: 'analisador-xadrez', version: 2, games: sortedGames(), books: state.books }, null, 1);
+
 /* O resumo salvo é derivado das avaliações: recalcula quando a regra de classificação muda. */
 const SUMMARY_VERSION = 2;
 function refreshSummaries() {
@@ -107,6 +156,32 @@ function refreshSummaries() {
 // Temas antigos (azuis) que não existem mais viram o Normal
 if (!BOARD_THEMES.some(t => t[0] === state.settings.theme)) state.settings.theme = 'normal';
 const saveSettings = () => { store.set('xa-settings', state.settings); applyTheme(); };
+/* ---------- Alterações não salvas ----------
+   Uma tela com edição pendente registra leaveGuard = { dirty(), stays(rota), save(), discard(), title, text }.
+   Ao sair dela com algo pendente, o app pergunta antes; ao fechar ou recarregar a aba, o navegador avisa. */
+let leaveGuard = null, shownHash = location.hash, askingLeave = false;
+async function onHashChange() {
+  const target = location.hash;
+  const g = leaveGuard;
+  if (g && g.dirty() && !g.stays(parseRoute())) {
+    history.replaceState(null, '', shownHash || '#/'); // fica na tela até a pessoa decidir
+    if (askingLeave) return;
+    askingLeave = true;
+    const v = await choiceModal({
+      title: g.title, text: g.text, focus: 0,
+      actions: [{ label: 'Salvar e sair', value: 'save', cls: 'btn-primary' }, { label: 'Sair sem salvar', value: 'discard', cls: 'btn-danger' }, { label: 'Continuar editando', value: null }],
+    });
+    askingLeave = false;
+    if (!v) return;
+    if (v === 'save') g.save(); else g.discard();
+    leaveGuard = null;
+    location.hash = target;
+    return;
+  }
+  shownHash = target;
+  render();
+}
+window.addEventListener('beforeunload', e => { if (leaveGuard && leaveGuard.dirty()) { e.preventDefault(); e.returnValue = ''; } });
 function saveGames() {
   if (!store.set('xa-games', state.games)) toast('Não foi possível salvar: o armazenamento do navegador está cheio.');
 }
@@ -118,12 +193,12 @@ function saveGame(rec) {
 const sortedGames = () => [...state.games].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
 /* Aparência: "auto" segue o sistema; o CSS lê :root[data-appearance]. */
 const darkQuery = matchMedia('(prefers-color-scheme: dark)');
-const applyTheme = () => {
-  document.body.dataset.board = state.settings.theme;
-  const a = state.settings.appearance;
+const applyTheme = (src = state.settings) => {
+  document.body.dataset.board = src.theme;
+  const a = src.appearance;
   document.documentElement.dataset.appearance = a === 'dark' || (a === 'auto' && darkQuery.matches) ? 'dark' : 'light';
 };
-darkQuery.addEventListener('change', applyTheme);
+darkQuery.addEventListener('change', () => applyTheme(state.ui.cfgDraft || state.settings));
 
 const analysisCache = new Map();
 function getAnalysis(rec) {
@@ -146,7 +221,7 @@ const isMe = name => !!state.settings.username && String(name || '').toLowerCase
 let engine = null;
 const job = { running: false, done: false, stopRequested: false, pgns: [], index: 0, total: 0, ply: 0, positions: 0, depth: 12, side: 'both', steps: {}, readInfo: '', game: null, rec: null, errors: [], savedIds: [], error: null, evalStart: 0, evalCount: 0 };
 
-async function startJob(pgns, depth, side) {
+async function startJob(pgns, depth, side, bookId = null) {
   if (job.running) return;
   Object.assign(job, {
     running: true, done: false, stopRequested: false, pgns, index: 0, total: pgns.length, ply: 0, positions: 0, depth, side,
@@ -167,7 +242,7 @@ async function startJob(pgns, depth, side) {
       const evals = [];
       job.game = g; job.positions = g.fens.length; job.ply = 0;
       job.readInfo = `PGN lido: ${g.moves.length} lances, ${g.fens.length} posições`;
-      job.rec = { id: 'atual', pgn: pgns[gi], evals, depth, side, headers: headerSubset(g.headers), opening: g.opening };
+      job.rec = { id: 'atual', pgn: pgns[gi], evals, depth, engine: engine.kind, side, headers: headerSubset(g.headers), opening: g.opening };
       Object.assign(job.steps, { read: 'done', eval: 'cur' });
       notify();
       for (let i = 0; i < g.fens.length && !job.stopRequested; i++) {
@@ -189,18 +264,20 @@ async function startJob(pgns, depth, side) {
       const headers = headerSubset(g.headers);
       const rec = {
         id: 'g' + hashStr([headers.White, headers.Black, headers.Date, g.moves.map(m => m.lan).join(' ')].join('|')),
-        pgn: pgns[gi], headers, opening: g.opening, depth, side, evals, createdAt: Date.now(),
+        pgn: pgns[gi], headers, opening: g.opening, depth, engine: engine.kind, side, evals, createdAt: Date.now(),
       };
       rec.summary = summaryOf(analyzeRecord(rec));
       rec.sv = SUMMARY_VERSION;
       Object.assign(job.steps, { classify: 'done', save: 'cur' });
       saveGame(rec);
+      const bk = bookId && bookById(bookId);
+      if (bk && !bk.all && !bk.ids.includes(rec.id)) { bk.ids.push(rec.id); saveBooks(); }
       job.savedIds.push(rec.id);
       job.steps.save = 'done';
       notify();
     }
   } catch (e) {
-    job.error = 'Não foi possível carregar o motor Stockfish. Ele vem da internet (jsDelivr/cdnjs): confira a conexão e tente de novo.';
+    job.error = 'Não foi possível carregar o motor Stockfish. Ele vem da internet (unpkg/cdnjs): confira a conexão e tente de novo.';
     if (engine) engine.terminate();
     engine = null;
   }
@@ -222,6 +299,7 @@ const jobPct = () => {
   return Math.round(((job.index + (job.positions ? job.ply / job.positions : 0)) / job.total) * 100);
 };
 
+onEngineLoad(() => notify());
 let notifyQueued = false;
 function notify(force) {
   if (notifyQueued) return;
@@ -250,6 +328,8 @@ let cleanup = null, lastRouteKey = '', lastSubKey = '', lastRoute = null;
 function render() {
   const r = parseRoute();
   if (cleanup) { cleanup(); cleanup = null; }
+  leaveGuard = null; // cada tela registra a sua de novo
+  shownHash = location.hash;
   const app = $('#app');
   app.className = 'app';
   const name = NAV_OF[r.name] ? r.name : 'home';
@@ -258,6 +338,11 @@ function render() {
   document.body.classList.toggle('game-page', name === 'partida');
   // O Stockfish ao vivo só existe na página de uma partida.
   if (name !== 'partida' && liveSF) { liveSF.terminate(); liveSF = null; }
+  // Fora das configurações não existe rascunho: volta a valer o que está salvo (inclusive a prévia do tema)
+  if (name !== 'config' && state.ui.cfgDraft) { state.ui.cfgDraft = null; applyTheme(); }
+  // Ao entrar numa partida (vindo de outra tela ou de outra partida) começa sempre do primeiro lance.
+  // Trocar entre Revisão e Detalhes da mesma partida mantém o lance.
+  if (name === 'partida' && !(lastRoute === 'partida' && lastRouteKey === r.parts.slice(0, 2).join('/'))) rv.id = null;
   const views = { home: viewHome, nova: viewNova, analisando: viewAnalisando, partida: viewPartida, partidas: viewPartidas, estatisticas: viewEstatisticas, config: viewConfig };
   views[name](app, r);
 
@@ -303,7 +388,7 @@ function gameCard(r) {
   return `<a class="game-card" href="#/partida/${esc(r.id)}">
     <b>${esc(h.White || 'Brancas')} × ${esc(h.Black || 'Pretas')}</b>
     <span class="small muted">${esc(h.Result || '*')} · ${esc(r.opening)}</span>
-    <span class="small faint">Precisão ${fmt1(s.w && s.w.acc)} / ${fmt1(s.b && s.b.acc)}</span>
+    <span class="small faint">Precisão ${fmt1(s.w && s.w.acc)} / ${fmt1(s.b && s.b.acc)} · ${esc(engineOf(r))}</span>
   </a>`;
 }
 function viewHome(app) {
@@ -315,7 +400,7 @@ function viewHome(app) {
       <a class="btn btn-primary btn-lg btn-display" href="#/nova">Nova análise</a>
       <a class="btn btn-soft btn-lg" href="#/analisando" id="home-job" hidden></a>
     </div>
-    ${recent.length ? `<div class="recent"><div class="between"><h3>Últimas partidas</h3><a class="small" href="#/partidas">Ver todas</a></div><div class="recent-list">${recent.map(gameCard).join('')}</div></div>` : ''}
+    ${recent.length ? `<div class="recent"><div class="between"><h3>Últimas partidas</h3><a class="small" href="#/partidas/${ALL_BOOK}">Ver todas</a></div><div class="recent-list">${recent.map(gameCard).join('')}</div></div>` : ''}
   </section>`;
   updateHomeJob();
 }
@@ -327,9 +412,11 @@ function updateHomeJob() {
 }
 
 /* ---------- Nova análise ---------- */
-function viewNova(app) {
+function viewNova(app, route) {
   const s = state.settings, u = state.ui;
   if (u.depth == null) u.depth = s.depth;
+  if (route && route.params.has('livro')) u.bookTarget = route.params.get('livro');
+  if (u.bookTarget && !bookById(u.bookTarget)) u.bookTarget = ALL_BOOK;
   app.innerHTML = `
   <a class="back-link" href="#/">${icon('back')} Voltar para o início</a>
   <header class="page-head"><h1>Nova análise</h1><p class="lead">Busque partidas no Lichess ou no Chess.com, cole o PGN ou envie um arquivo.</p></header>
@@ -376,12 +463,17 @@ function viewNova(app) {
         <span class="help">Mais profundidade deixa a análise mais precisa e mais lenta.</span>
       </div>
       <div class="field">
+        <label class="label" for="book-target">Salvar no livro</label>
+        <select id="book-target" class="select"><option value="${ALL_BOOK}">Só em Todas as partidas</option>${state.books.map(b => `<option value="${esc(b.id)}"${u.bookTarget === b.id ? ' selected' : ''}>${esc(b.name)}</option>`).join('')}</select>
+        <span class="help">Toda partida analisada entra em Todas as partidas; escolha um livro para guardá-la também nele.</span>
+      </div>
+      <div class="field">
         <span class="label">Seu lado na partida</span>
         <div class="seg" id="side"><button type="button" data-side="w">Brancas</button><button type="button" data-side="b">Pretas</button><button type="button" data-side="both">Ambos</button></div>
       </div>
       <hr class="divider">
       <div class="stack-sm">
-        <div class="kv"><span>Motor</span><b>Stockfish 19 (no navegador)</b></div>
+        <div class="kv"><span>Motor</span><b>${engine ? esc(engine.label) : 'Stockfish 19'} (no navegador)</b></div>
         <div class="kv"><span>Partidas detectadas</span><b id="kv-games">0</b></div>
         <div class="kv"><span>Tempo estimado</span><b id="kv-time">—</b></div>
       </div>
@@ -572,6 +664,7 @@ function viewNova(app) {
   // Ao voltar para a aba, atualiza as marcas "Na lista" (o PGN pode ter mudado)
   $("#src-tabs").addEventListener("click", () => { if (u.novaTab === "buscar") renderSearch(); });
 
+  $('#book-target').addEventListener('change', e => { u.bookTarget = e.target.value; });
   $('#go').addEventListener('click', () => {
     const err = $('#go-err');
     if (job.running) { location.hash = '#/analisando'; return; }
@@ -579,7 +672,7 @@ function viewNova(app) {
     if (!pgns.length) { err.textContent = ta.value.trim() ? 'Nenhum PGN válido encontrado. Confira o texto colado.' : 'Cole um PGN ou carregue a partida de exemplo primeiro.'; return; }
     err.textContent = '';
     u.pgnText = '';
-    startJob(pgns, +u.depth, u.side);
+    startJob(pgns, +u.depth, u.side, $('#book-target').value);
     location.hash = '#/analisando';
   });
 }
@@ -636,10 +729,10 @@ function updateAnalisando() {
   const left = (job.positions - job.ply) + (job.total - job.index - 1) * job.positions;
   const rate = job.evalCount ? (Date.now() - job.evalStart) / 1000 / job.evalCount : SEC_PER_POS[job.depth] || 0.4;
   $('#an-line').textContent = job.running
-    ? (g ? `Posição ${job.ply} de ${job.positions} · profundidade ${job.depth} · ${fmtDuration(left * rate).replace('≈', 'cerca de')} restantes` : 'Carregando o motor Stockfish (só na primeira vez)…')
+    ? (g ? `Posição ${job.ply} de ${job.positions} · profundidade ${job.depth} · ${engine ? engine.label + ' · ' : ''}${fmtDuration(left * rate).replace('≈', 'cerca de')} restantes` : engineLoadText())
     : `${job.savedIds.length} partida(s) analisada(s) e salva(s).${job.errors.length ? ' Problemas: ' + job.errors.join('; ') : ''}`;
   const st = job.steps, label = {
-    engine: st.engine === 'done' ? `Motor carregado${engine && engine.kind ? ': ' + ENGINE_LABEL[engine.kind] : ''}` : 'Carregando o motor Stockfish…',
+    engine: st.engine === 'done' ? `Motor carregado${engine && engine.kind ? ': ' + engine.label : ''}` : engineLoadText(),
     read: job.readInfo || 'Lendo o PGN',
     eval: 'Avaliando posições…',
     classify: 'Classificando lances e calculando a precisão',
@@ -649,7 +742,7 @@ function updateAnalisando() {
   const last = job.savedIds[job.savedIds.length - 1];
   $('#an-actions').innerHTML = job.running
     ? `<button class="btn" data-act="stop">Parar análise</button><button class="btn btn-soft" data-act="partial"${job.rec && job.rec.evals.length > 1 ? '' : ' disabled'}>Ver resultado parcial</button>`
-    : `${last ? `<a class="btn btn-primary btn-display" href="#/partida/${last}">Ver partida</a>` : ''}<a class="btn" href="#/nova">Nova análise</a>${job.savedIds.length > 1 ? '<a class="btn" href="#/partidas">Livro de partidas</a>' : ''}`;
+    : `${last ? `<a class="btn btn-primary btn-display" href="#/partida/${last}">Ver partida</a>` : ''}<a class="btn" href="#/nova">Nova análise</a>${job.savedIds.length > 1 ? '<a class="btn" href="#/partidas/todas">Ver no livro</a>' : ''}`;
   $('#an-err').textContent = job.error || '';
   // tabuleiro e gráfico
   if (g && job.rec) {
@@ -673,7 +766,47 @@ function updateAnalisando() {
 /* Estado da revisão. rv.var = null (seguindo a partida) ou uma variante de lances testados:
    { base: lance da partida de onde saiu, nodes: [{ san, lan, from, to, color, fen, grade }], idx: posição atual (0 = base) }.
    rv.cache: avaliações conhecidas por posição (chave fkey), da partida e da análise ao vivo. */
-const rv = { id: null, ply: 0, flip: false, var: null, cache: new Map() };
+const rv = { id: null, ply: 0, flip: false, var: null, cache: new Map(), drafts: new Map() };
+
+/* ---------- Comentários seus ----------
+   rec.notes = { [lance]: texto } (comentário de cada lance) e rec.impressions = texto (impressões da partida).
+   Enquanto não são salvos, ficam como rascunho em rv.drafts (chave: número do lance ou 'geral'). */
+const savedNote = (rec, k) => (k === 'geral' ? rec.impressions : (rec.notes || {})[k]) || '';
+const noteOf = (rec, k) => (rv.drafts.has(k) ? rv.drafts.get(k) : savedNote(rec, k));
+const notesDirty = rec => [...rv.drafts].some(([k, v]) => v.trim() !== savedNote(rec, k).trim());
+function saveNotes(rec, only) {
+  for (const [k, v] of [...rv.drafts]) {
+    if (only != null && k !== only) continue;
+    const t = v.trim();
+    if (k === 'geral') { if (t) rec.impressions = t; else delete rec.impressions; }
+    else {
+      rec.notes = rec.notes || {};
+      if (t) rec.notes[k] = t; else delete rec.notes[k];
+      if (!Object.keys(rec.notes).length) delete rec.notes;
+    }
+    rv.drafts.delete(k);
+  }
+  saveGames();
+}
+/* PGN com os seus comentários entre chaves (e os relógios, se houver). Sem comentários, devolve o PGN original. */
+function pgnWithNotes(rec, g) {
+  if (!rec.impressions && !(rec.notes && Object.keys(rec.notes).length)) return rec.pgn;
+  const clean = t => t.replace(/[{}]/g, m => (m === '{' ? '(' : ')')).replace(/\s+/g, ' ').trim();
+  const clk = v => { v = Math.max(0, Math.round(v)); return `${Math.floor(v / 3600)}:${String(Math.floor(v / 60) % 60).padStart(2, '0')}:${String(v % 60).padStart(2, '0')}`; };
+  const tags = (rec.pgn.match(/^\s*\[[^\]]*\]\s*$/gm) || []).map(l => l.trim()).join('\n');
+  let body = rec.impressions ? `{${clean(rec.impressions)}} ` : '';
+  g.moves.forEach((m, i) => {
+    if (m.color === 'w') body += `${i / 2 + 1}. `; else if (i === 0 || body.endsWith('} ')) body += `${Math.ceil((i + 1) / 2)}... `;
+    body += m.san + ' ';
+    const parts = [];
+    if (m.clk != null) parts.push(`[%clk ${clk(m.clk)}]`);
+    const n = (rec.notes || {})[i + 1];
+    if (n) parts.push(clean(n));
+    if (parts.length) body += `{${parts.join(' ')}} `;
+  });
+  body += g.headers.Result || '*';
+  return `${tags}\n\n${body.replace(/(.{1,79})(\s|$)/g, '$1\n').trim()}\n`;
+}
 /* Stockfish da análise ao vivo (criado ao abrir uma partida, encerrado ao sair dela). */
 let liveSF = null;
 /* Chave de posição: peças, vez, roques e en passant (ignora os contadores de lances). */
@@ -700,6 +833,7 @@ function viewPartida(app, route) {
     rv.ply = 0;
     rv.var = null;
     rv.cache = new Map();
+    rv.drafts = new Map();
     const mineBlack = rec.side === 'b' || (isMe(g.headers.Black) && !isMe(g.headers.White));
     rv.flip = state.settings.orientation === 'mine' && mineBlack;
   }
@@ -724,7 +858,7 @@ function viewPartida(app, route) {
     </div>
     <div class="panel">
       <div class="tabs" role="tablist">
-        <a class="tab-back" href="#/partidas" aria-label="Voltar ao livro de partidas" title="Livro de partidas">${icon('back')}</a>
+        <a class="tab-back" href="#/partidas/${esc(bookById(state.ui.lastBook || ALL_BOOK) ? state.ui.lastBook || ALL_BOOK : ALL_BOOK)}" aria-label="Voltar ao livro" title="Voltar ao livro">${icon('back')}</a>
         <a role="tab" class="tab" href="#/partida/${esc(id)}" aria-selected="${tab === 'revisao'}">${icon('review')}<span>Revisão</span></a>
         <a role="tab" class="tab" href="#/partida/${esc(id)}/detalhes" aria-selected="${tab === 'detalhes'}">${icon('info')}<span>Detalhes</span></a>
       </div>
@@ -742,6 +876,7 @@ function viewPartida(app, route) {
         <div class="tools">
           <button class="tool" data-tool="tab" title="${tab === 'revisao' ? 'Ver detalhes' : 'Ver revisão'}" aria-label="Alternar aba">${icon('chart')}</button>
           <button class="tool" data-tool="flip" title="Girar tabuleiro" aria-label="Girar tabuleiro">${icon('flip')}</button>
+          ${live ? '' : `<button class="tool" data-tool="books" title="Livros desta partida" aria-label="Livros desta partida">${icon('book')}</button>`}
           <button class="tool" data-tool="pgn" title="Baixar PGN" aria-label="Baixar PGN">${icon('download')}</button>
           <button class="tool" data-tool="theme" title="Trocar tema do tabuleiro" aria-label="Trocar tema do tabuleiro">${icon('theme')}</button>
         </div>
@@ -753,17 +888,18 @@ function viewPartida(app, route) {
   if (tab === 'revisao') {
     content.innerHTML = `
       <div class="cur-moves" id="rv-cur"></div>
-      <div class="opening-line">${icon('info')}<span>${esc(g.opening)}${g.bookLen ? ` · teoria até o lance ${Math.ceil(g.bookLen / 2)}` : ''}${rec.depth ? ` · profundidade ${rec.depth}` : ''}</span></div>
+      <div class="opening-line">${icon('info')}<span>${esc(g.opening)}${g.bookLen ? ` · teoria até o lance ${Math.ceil(g.bookLen / 2)}` : ''}${rec.depth ? ` · profundidade ${rec.depth}` : ''} · ${esc(engineOf(rec))}</span></div>
       <div class="live" id="rv-live">
-        <div class="live-head"><span class="live-dot" id="live-dot"></span><h3>Stockfish ao vivo</h3><span class="small muted num" id="live-depth"></span>
+        <div class="live-head"><span class="live-dot" id="live-dot"></span><h3 id="live-name">Stockfish ao vivo</h3><span class="small muted num" id="live-depth"></span>
           <label class="switch"><input type="checkbox" id="live-toggle"${state.settings.live !== false ? ' checked' : ''} aria-label="Stockfish ao vivo"><span></span></label></div>
         <div class="live-lines" id="live-lines"></div>
       </div>
       <div class="verdict" id="rv-verdict"></div>
+      ${live ? '' : '<div class="note-card" id="rv-note"></div>'}
       <button class="btn btn-primary btn-block btn-key" id="rv-key"${keyPlies.length ? '' : ' disabled'}>${icon('key')} ${keyPlies.length ? 'Próximo lance-chave' : 'Nenhum erro encontrado'}</button>
-      <div class="history" id="rv-hist">${historyHTML(g, rows)}</div>`;
+      <div class="history" id="rv-hist">${historyHTML(g, rows, live ? null : rec.notes)}</div>`;
   } else {
-    content.innerHTML = detailsHTML(rec, a);
+    content.innerHTML = detailsHTML(rec, a) + (live ? '' : `<div class="card stack notes-card" id="rv-notes"></div>`);
   }
 
   const canPlay = tab === 'revisao'; // lances testados só na aba Revisão
@@ -774,6 +910,7 @@ function viewPartida(app, route) {
     marks: { squares: [], arrows: [] }, rdrag: null, // marcações do botão direito
     shownFen: null, badgeKey: '', // o que está desenhado (para animar a próxima mudança)
     live: null, liveKey: null, liveDone: false, arrow: null, error: null,
+    noteEdit: false, notePly: undefined, // comentário do lance
   };
 
   /* ---------- Posição exibida ---------- */
@@ -979,12 +1116,14 @@ function viewPartida(app, route) {
     const thinking = on && !c.game_over() && !ui.error && !ui.liveDone;
     $('#live-dot').classList.toggle('on', thinking);
     $('#live-depth').textContent = on && ui.live && ui.liveKey === fkey(curFen()) ? `prof. ${ui.live.depth}` : '';
+    const ln = liveSF && liveSF.engine && liveSF.engine.kind ? liveSF.engine.label : 'Stockfish';
+    if ($('#live-name').textContent !== ln + ' ao vivo') $('#live-name').textContent = ln + ' ao vivo';
     let body;
     if (!on) body = '<p class="small muted">Ligue para ver as melhores continuações enquanto testa lances.</p>';
     else if (c.game_over()) body = `<p class="small muted">${c.in_checkmate() ? 'Xeque-mate.' : 'Empate.'} Não há lances para analisar.</p>`;
     else if (ui.error) body = `<p class="small err">Não foi possível carregar o Stockfish: ${esc(ui.error)}</p>`;
     else if (!ui.live || ui.liveKey !== fkey(curFen()) || !ui.live.lines.length) {
-      body = `<p class="small muted">${liveSF && liveSF.engine && liveSF.engine.kind ? 'Calculando…' : 'Carregando o Stockfish…'}</p>`;
+      body = `<p class="small muted">${liveSF && liveSF.engine && liveSF.engine.kind ? 'Calculando…' : esc(engineLoadText())}</p>`;
     } else {
       body = ui.live.lines.map(l => `<button type="button" class="pv-line" data-pv="${esc(l.pv[0])}" title="Jogar ${esc(uciToSan(curFen(), l.pv[0]) || '')}"><b>${fmtEval(l.ev)}</b><span>${pvSan(curFen(), l.pv)}</span></button>`).join('');
     }
@@ -1030,6 +1169,91 @@ function viewPartida(app, route) {
     }).then(() => { if (ui.liveKey === key) ui.liveDone = true; schedulePaint(); }).catch(err => { ui.error = err.message || String(err); paintLive(); });
   };
 
+  /* ---------- Seus comentários ---------- */
+  const NOTE_MAX = 2000;
+  const notePly = () => (rv.var ? null : rv.ply); // só lances da partida (não os testados)
+  const noteHead = k => { const m = g.moves[k - 1]; return `${moveNum(k, m.color)} ${esc(m.san)}`; };
+  const paintNote = () => {
+    const box = $('#rv-note');
+    if (!box) return;
+    const k = notePly();
+    if (k == null || k === 0) {
+      box.hidden = true;
+      return;
+    }
+    box.hidden = false;
+    const saved = savedNote(rec, k), text = noteOf(rec, k), editing = ui.noteEdit || rv.drafts.has(k);
+    if (!editing) {
+      box.innerHTML = saved
+        ? `<div class="note-head"><b>Seu comentário</b><span class="small muted">${noteHead(k)}</span><button type="button" class="btn btn-soft btn-sm" data-note="edit">Editar</button></div><p class="note-text">${esc(saved)}</p>`
+        : `<button type="button" class="btn btn-soft btn-sm note-add" data-note="edit">${icon('review')} Comentar ${noteHead(k)}</button>`;
+      return;
+    }
+    const dirty = text.trim() !== saved.trim();
+    box.innerHTML = `<div class="note-head"><b>Seu comentário</b><span class="small muted">${noteHead(k)}</span>${dirty ? '<span class="tag t-unsaved">não salvo</span>' : ''}</div>
+      <textarea class="note-area" id="note-area" rows="3" maxlength="${NOTE_MAX}" placeholder="O que você pensou neste lance? Ex.: tive medo do xeque e não vi o cavalo…">${esc(text)}</textarea>
+      <div class="note-actions">${saved ? '<button type="button" class="btn btn-sm" data-note="del">Apagar</button>' : ''}<span class="spacer"></span><button type="button" class="btn btn-sm" data-note="cancel">Cancelar</button><button type="button" class="btn btn-primary btn-sm" data-note="save"${dirty ? '' : ' disabled'}>Salvar</button></div>`;
+  };
+  const markHist = k => { const b = $(`#rv-hist .mv[data-i="${k}"]`); if (b) b.classList.toggle('has-note', !!savedNote(rec, k)); };
+  const noteSaved = k => { saveNotes(rec, k); ui.noteEdit = false; markHist(k); paintNote(); paintNotesCard(); toast('Comentário salvo'); };
+  const paintNotesCard = () => {
+    const box = $('#rv-notes');
+    if (!box) return;
+    const gen = noteOf(rec, 'geral'), dirty = gen.trim() !== savedNote(rec, 'geral').trim();
+    const list = Object.entries(rec.notes || {}).map(([k, t]) => [+k, t]).filter(([k]) => g.moves[k - 1]).sort((x, y) => x[0] - y[0]);
+    box.innerHTML = `<div class="between"><h3 style="font-size:15px">Suas impressões da partida</h3>${dirty ? '<span class="tag t-unsaved">não salvo</span>' : ''}</div>
+      <textarea class="note-area" id="impr-area" rows="5" maxlength="${NOTE_MAX * 2}" placeholder="Como foi a partida para você? O plano, o momento em que ela virou, o que levar para a próxima…">${esc(gen)}</textarea>
+      <div class="note-actions"><span class="small muted">Fica salvo junto com a análise e vai no PGN baixado.</span><span class="spacer"></span><button type="button" class="btn btn-primary btn-sm" data-note="save-geral"${dirty ? '' : ' disabled'}>Salvar impressões</button></div>
+      ${list.length ? `<div class="stack-sm"><span class="label">Comentários nos lances</span><div class="notes-list">${list.map(([k, t]) => `<button type="button" class="note-item" data-note-go="${k}"><b>${noteHead(k)}</b><span>${esc(t)}</span></button>`).join('')}</div></div>` : ''}`;
+  };
+  content.addEventListener('input', e => {
+    if (e.target.id === 'note-area') {
+      const k = notePly();
+      rv.drafts.set(k, e.target.value);
+      const dirty = e.target.value.trim() !== savedNote(rec, k).trim();
+      $('[data-note="save"]', content).disabled = !dirty;
+      const head = $('#rv-note .note-head');
+      const tag = $('.t-unsaved', head);
+      if (dirty && !tag) head.insertAdjacentHTML('beforeend', '<span class="tag t-unsaved">não salvo</span>');
+      else if (!dirty && tag) tag.remove();
+    } else if (e.target.id === 'impr-area') {
+      rv.drafts.set('geral', e.target.value);
+      const dirty = e.target.value.trim() !== savedNote(rec, 'geral').trim();
+      $('[data-note="save-geral"]', content).disabled = !dirty;
+      const head = $('#rv-notes .between'), tag = $('.t-unsaved', head);
+      if (dirty && !tag) head.insertAdjacentHTML('beforeend', '<span class="tag t-unsaved">não salvo</span>');
+      else if (!dirty && tag) tag.remove();
+    }
+  });
+  content.addEventListener('keydown', e => {
+    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+      if (e.target.id === 'note-area') { e.preventDefault(); const b = $('[data-note="save"]', content); if (!b.disabled) b.click(); }
+      if (e.target.id === 'impr-area') { e.preventDefault(); const b = $('[data-note="save-geral"]', content); if (!b.disabled) b.click(); }
+    } else if (e.key === 'Escape' && e.target.id === 'note-area') { e.stopPropagation(); $('[data-note="cancel"]', content).click(); }
+  });
+  content.addEventListener('click', async e => {
+    const go2 = e.target.closest('[data-note-go]');
+    if (go2) { rv.ply = +go2.dataset.noteGo; rv.var = null; location.hash = `#/partida/${id}`; return; }
+    const b = e.target.closest('[data-note]');
+    if (!b) return;
+    const act = b.dataset.note, k = notePly();
+    if (act === 'edit') { ui.noteEdit = true; paintNote(); const t = $('#note-area'); if (t) { t.focus(); t.setSelectionRange(t.value.length, t.value.length); } }
+    else if (act === 'cancel') { rv.drafts.delete(k); ui.noteEdit = false; paintNote(); }
+    else if (act === 'save') noteSaved(k);
+    else if (act === 'del') {
+      const ok = await confirmModal({ title: 'Apagar este comentário?', text: `O seu comentário em ${g.moves[k - 1].san} será removido.`, confirm: 'Apagar' });
+      if (!ok) return;
+      rv.drafts.set(k, ''); saveNotes(rec, k); ui.noteEdit = false; markHist(k); paintNote(); toast('Comentário apagado');
+    } else if (act === 'save-geral') { saveNotes(rec, 'geral'); paintNotesCard(); toast('Impressões salvas'); }
+  });
+  if (!live) {
+    leaveGuard = {
+      dirty: () => notesDirty(rec), stays: r => r.name === 'partida' && r.parts[1] === id,
+      save: () => saveNotes(rec), discard: () => rv.drafts.clear(),
+      title: 'Sair sem salvar os comentários?', text: 'Você escreveu comentários que ainda não foram salvos. Se sair agora, eles serão perdidos.',
+    };
+  }
+
   /* ---------- Navegação ---------- */
   const refresh = () => {
     ui.sel = null; ui.targets = [];
@@ -1055,6 +1279,8 @@ function viewPartida(app, route) {
         const box = $('#rv-hist'), top = cur.offsetTop - box.offsetTop;
         if (top < box.scrollTop || top > box.scrollTop + box.clientHeight - 40) box.scrollTop = top - box.clientHeight / 2;
       }
+      // Mudou de lance: o modo de edição fecha, mas o texto não salvo continua guardado como rascunho
+      if (ui.notePly !== notePly()) { ui.notePly = notePly(); ui.noteEdit = false; paintNote(); }
       startLive();
     } else drawDetailsChart(a, ply);
   };
@@ -1093,7 +1319,8 @@ function viewPartida(app, route) {
       const tool = t.dataset.tool;
       if (tool === 'tab') location.hash = `#/partida/${id}${tab === 'revisao' ? '/detalhes' : ''}`;
       else if (tool === 'flip') { rv.flip = !rv.flip; refresh(); }
-      else if (tool === 'pgn') downloadFile(`${nameOf(h, 'w')}-vs-${nameOf(h, 'b')}.pgn`.replace(/[^\w.\-]+/g, '_'), rec.pgn, 'application/x-chess-pgn');
+      else if (tool === 'books') pickBooksFor(rec.id);
+      else if (tool === 'pgn') downloadFile(`${nameOf(h, 'w')}-vs-${nameOf(h, 'b')}.pgn`.replace(/[^\w.\-]+/g, '_'), live ? rec.pgn : pgnWithNotes(rec, g), 'application/x-chess-pgn');
       else if (tool === 'theme') {
         const order = BOARD_THEMES.map(t => t[0]);
         state.settings.theme = order[(order.indexOf(state.settings.theme) + 1) % order.length];
@@ -1354,23 +1581,27 @@ function viewPartida(app, route) {
     if (liveSF) liveSF.stop();
   };
   if (tab === 'detalhes' && liveSF) liveSF.stop();
+  const offLoad = onEngineLoad(() => paintLive());
+  const prevCleanup = cleanup;
+  cleanup = () => { prevCleanup(); offLoad(); };
   refresh();
+  paintNotesCard();
 }
 
 const moveNum = (ply, color) => `${Math.ceil(ply / 2)}${color === 'w' ? '.' : '…'}`;
-function mvButton(g, rows, j) {
+function mvButton(g, rows, j, notes) {
   const m = g.moves[j];
   if (!m) return '<span></span>';
   const r = rows[j];
-  return `<button class="mv" data-i="${j + 1}">${clsDot(r)}${esc(m.san)}${r && CLS_SYM[r.cls] ? `<sup class="s-${r.cls}">${CLS_SYM[r.cls]}</sup>` : ''}</button>`;
+  return `<button class="mv${notes && notes[j + 1] ? ' has-note' : ''}" data-i="${j + 1}">${clsDot(r)}${esc(m.san)}${r && CLS_SYM[r.cls] ? `<sup class="s-${r.cls}">${CLS_SYM[r.cls]}</sup>` : ''}</button>`;
 }
 /* Bolinha com a cor da classificação do lance. */
 function clsDot(r) {
   return r ? `<i class="mk mk-${r.cls}" title="${CLS_LABEL[r.cls]}"></i>` : '';
 }
-function historyHTML(g, rows) {
+function historyHTML(g, rows, notes) {
   let out = '';
-  for (let i = 0; i < g.moves.length; i += 2) out += `<div class="hrow"><em>${i / 2 + 1}.</em>${mvButton(g, rows, i)}${mvButton(g, rows, i + 1)}</div>`;
+  for (let i = 0; i < g.moves.length; i += 2) out += `<div class="hrow"><em>${i / 2 + 1}.</em>${mvButton(g, rows, i, notes)}${mvButton(g, rows, i + 1, notes)}</div>`;
   return out || '<p class="small muted">Partida sem lances.</p>';
 }
 function curMovesHTML(g, rows, ply) {
@@ -1455,7 +1686,7 @@ function detailsHTML(rec, a) {
       <div id="rv-chart"></div>
       <div class="legend"><span><i class="mk mk-inacc"></i>Imprecisão ?!</span><span><i class="mk mk-mistake"></i>Erro ?</span><span><i class="mk mk-blunder"></i>Erro grave ??</span><span class="faint">Clique ou arraste no gráfico para navegar</span></div>
     </div>
-    <div class="game-title"><b>${esc(nameOf(h, 'w'))} × ${esc(nameOf(h, 'b'))}</b><span>${esc(h.Result || '*')} · ${esc(g.opening)}${h.Event && h.Event !== '?' ? ' · ' + esc(h.Event) : ''}${h.Date && !/\?/.test(h.Date) ? ' · ' + esc(fmtDate(h.Date)) : ''}${rec.depth ? ' · profundidade ' + rec.depth : ''}</span></div>
+    <div class="game-title"><b>${esc(nameOf(h, 'w'))} × ${esc(nameOf(h, 'b'))}</b><span>${esc(h.Result || '*')} · ${esc(g.opening)}${h.Event && h.Event !== '?' ? ' · ' + esc(h.Event) : ''}${h.Date && !/\?/.test(h.Date) ? ' · ' + esc(fmtDate(h.Date)) : ''}${rec.depth ? ' · profundidade ' + rec.depth : ''} · analisada com ${esc(engineOf(rec))}</span></div>
     <div class="sum-grid">${card('w')}${card('b')}</div>
     <div class="card stack" style="padding:16px;gap:10px">
       <div class="between"><h3 style="font-size:15px">Precisão por fase</h3><span class="legend"><span><i class="swatch w"></i>Brancas</span><span><i class="swatch b"></i>Pretas</span></span></div>
@@ -1470,78 +1701,237 @@ function drawDetailsChart(a, ply) {
   $('#rv-chart-cap').textContent = m ? `Lance atual: ${moveNum(ply, m.color)} ${m.san}` : 'Posição inicial';
 }
 
-/* ---------- Livro de partidas ---------- */
+/* ---------- Livros de partidas ----------
+   #/partidas            estante com os livros ("Todas as partidas" primeiro)
+   #/partidas/<id>       livro aberto: folha de rosto à esquerda, índice de partidas à direita */
+const pad2 = n => String(n).padStart(2, '0');
+const plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
+/* Capa: um retângulo na cor do livro com a lombada sugerida à esquerda. tag = 'a' (estante) ou 'div' (dentro do livro). */
+function bookCoverHTML(b, tag = 'a') {
+  const n = bookGames(b).length;
+  const attrs = tag === 'a' ? ` href="#/partidas/${esc(b.id)}" aria-label="${esc(b.name)}, ${plural(n, 'partida', 'partidas')}"` : ' aria-hidden="true"';
+  return `<${tag} class="bk"${attrs} style="--bk:${bookColor(b.color)}">
+    <span class="bk-cover"><span class="bk-title">${esc(b.name)}</span>${icon('pawn', 'bk-icon')}</span>
+    ${tag === 'a' ? `<span class="bk-name">${esc(b.name)}</span><span class="bk-sub">${b.all ? 'Coleção completa · ' : ''}${plural(n, 'partida', 'partidas')}</span>` : ''}
+  </${tag}>`;
+}
 function viewPartidas(app, route) {
-  if (route.params.has('q')) state.ui.q = route.params.get('q');
+  const id = route.parts[1];
+  if (id) return viewLivro(app, route, id);
+  const all = bookById(ALL_BOOK);
   app.innerHTML = `
-    <header class="page-head"><h1>Livro de partidas</h1><p class="lead">Cada partida analisada fica salva aqui, com as avaliações lance a lance.</p></header>
-    <div class="toolbar">
-      <div class="input-icon">${icon('search')}<input id="q" class="input" type="search" placeholder="Buscar por jogador, abertura ou evento" value="${esc(state.ui.q)}"></div>
-      <button class="btn" id="copy">${icon('copy')} Copiar base (JSON)</button>
-    </div>
-    <div id="book"></div>`;
-  $('#q').addEventListener('input', e => { state.ui.q = e.target.value; renderBook(); });
-  $('#copy').addEventListener('click', async () => {
-    const json = JSON.stringify(sortedGames(), null, 1);
-    try { await navigator.clipboard.writeText(json); toast('Base copiada para a área de transferência'); }
-    catch (e) { downloadFile('livro-de-partidas.json', json, 'application/json'); toast('Base baixada como arquivo JSON'); }
+    <header class="page-head"><h1>Livros de partidas</h1><p class="lead">Toda partida analisada entra em Todas as partidas. Crie livros por tema (aberturas, finais, torneios…) para organizar as que quiser.</p></header>
+    <div class="shelf">
+      ${[all, ...state.books].map(b => `<div class="shelf-slot">${bookCoverHTML(b)}</div>`).join('')}
+      <div class="shelf-slot"><button type="button" class="bk bk-new" id="new-book"><span class="bk-cover">${icon('plus')}</span><span class="bk-name">Novo livro</span><span class="bk-sub">Nome e cor da capa</span></button></div>
+    </div>`;
+  $('#new-book').addEventListener('click', async () => {
+    const r = await bookFormModal({ title: 'Novo livro', confirm: 'Criar livro' });
+    if (!r) return;
+    const b = newBook(r.name, r.color);
+    toast(`Livro "${b.name}" criado`);
+    location.hash = '#/partidas/' + b.id;
   });
-  $('#book').addEventListener('click', async e => {
+}
+function viewLivro(app, route, id) {
+  const b = bookById(id);
+  if (!b) {
+    app.innerHTML = `<div class="empty"><h3>Livro não encontrado</h3><p>Ele pode ter sido excluído.</p><a class="btn btn-primary" href="#/partidas">Ver estante</a></div>`;
+    return;
+  }
+  state.ui.lastBook = id;
+  if (route.params.has('q')) state.ui.q = route.params.get('q');
+  const games = bookGames(b), n = games.length;
+  const accs = games.flatMap(r => {
+    const s = r.summary || {}, mine = isMe(r.headers.White) ? ['w'] : isMe(r.headers.Black) ? ['b'] : r.side === 'w' || r.side === 'b' ? [r.side] : [];
+    return mine.map(c => s[c] && s[c].acc).filter(v => v != null);
+  });
+  const last = games[0];
+  const fact = (k, v) => `<div><dt>${k}</dt><dd>${v}</dd></div>`;
+  app.className = 'app wide';
+  app.innerHTML = `<div class="livro-page">
+    <a class="back-link" href="#/partidas">${icon('back')} Estante</a>
+    <div class="open-book" style="--bk:${bookColor(b.color)}">
+      <section class="ob-page ob-left">
+        ${bookCoverHTML(b, 'div')}
+        <div class="ob-heading"><span class="ob-kicker">${b.all ? 'Coleção completa' : 'Livro de partidas'}</span><h1 class="ob-title">${esc(b.name)}</h1></div>
+        <dl class="ob-facts">
+          ${fact('Partidas', pad2(n))}
+          ${accs.length ? fact('Sua precisão média', fmt1(accs.reduce((x, y) => x + y, 0) / accs.length) + '%') : ''}
+          ${last ? fact('Última análise', esc(new Date(last.createdAt || Date.now()).toLocaleDateString('pt-BR'))) : ''}
+          ${b.all ? fact('Livros temáticos', pad2(state.books.length)) : fact('Criado em', esc(new Date(b.createdAt || Date.now()).toLocaleDateString('pt-BR')))}
+        </dl>
+        <div class="ob-actions">
+          <a class="btn btn-primary btn-sm" href="#/nova${b.all ? '' : '?livro=' + encodeURIComponent(b.id)}">${icon('plus')} Analisar partida${b.all ? '' : ' para este livro'}</a>
+          ${b.all ? '<button type="button" class="btn btn-sm" data-act="copy">' + icon('copy') + ' Copiar base (JSON)</button>'
+            : `<button type="button" class="btn btn-sm" data-act="add">Adicionar partidas</button><button type="button" class="btn btn-sm" data-act="edit">Renomear ou trocar capa</button><button type="button" class="btn btn-sm btn-ghost-danger" data-act="del-book">Excluir livro</button>`}
+        </div>
+      </section>
+      <section class="ob-page ob-right">
+        <div class="ob-head"><h2>Partidas</h2>
+          <div class="input-icon ob-search">${icon('search')}<input id="q" class="input" type="search" placeholder="Buscar jogador, abertura, evento ou comentário" value="${esc(state.ui.q)}"></div></div>
+        <div id="toc"></div>
+      </section>
+    </div></div>`;
+
+  const renderToc = () => {
+    const q = state.ui.q.trim().toLowerCase();
+    const list = games.filter(r => !q || [r.headers.White, r.headers.Black, r.opening, r.headers.Event, r.impressions, ...Object.values(r.notes || {})].join(' ').toLowerCase().includes(q));
+    const who = nm => (isMe(nm) ? `<b class="me">${esc(nm)}</b>` : esc(nm || '—'));
+    const box = $('#toc');
+    if (!n) {
+      box.innerHTML = `<div class="ob-empty"><p>${b.all ? 'Nenhuma partida analisada ainda.' : 'Este livro ainda está em branco.'}</p>
+        <p class="small muted">${b.all ? 'Analise uma partida e ela aparece aqui.' : 'Adicione partidas que você já analisou, ou analise uma nova direto para este livro.'}</p>
+        ${b.all ? '' : '<button type="button" class="btn btn-soft btn-sm" data-act="add">Adicionar partidas</button>'}</div>`;
+      return;
+    }
+    box.innerHTML = list.length ? `<ol class="toc">${list.map(r => {
+      const h = r.headers, s = r.summary || {}, others = booksOf(r.id).filter(x => x.id !== b.id);
+      const noted = r.impressions || (r.notes && Object.keys(r.notes).length);
+      return `<li class="toc-item" data-open="${esc(r.id)}">
+        <span class="toc-n">${games.indexOf(r) + 1}</span>
+        <div class="toc-main">
+          <div class="toc-line"><span class="toc-players">${who(h.White)} × ${who(h.Black)}</span><span class="toc-res">${esc(h.Result || '*')}</span></div>
+          <div class="toc-sub">${esc(r.opening)}${h.Date && !/\?/.test(h.Date) ? ' · ' + esc(fmtDate(h.Date)) : ''} · precisão ${fmt1(s.w && s.w.acc)} / ${fmt1(s.b && s.b.acc)} · ${esc(engineOf(r))}${r.depth ? ', prof. ' + r.depth : ''}${noted ? ' · <span class="toc-noted">com comentários</span>' : ''}</div>
+          ${b.all && others.length ? `<div class="toc-books">${others.map(x => `<span class="chip" style="--bk:${bookColor(x.color)}">${esc(x.name)}</span>`).join('')}</div>` : ''}
+        </div>
+        <div class="toc-acts">
+          <button type="button" class="btn btn-sm" data-books="${esc(r.id)}" title="Escolher os livros desta partida">${icon('book')} Livros</button>
+          ${b.all ? `<button type="button" class="btn btn-sm btn-ghost-danger" data-del="${esc(r.id)}">Excluir</button>` : `<button type="button" class="btn btn-sm" data-rm="${esc(r.id)}" title="Tira só deste livro; a partida continua salva">Tirar do livro</button>`}
+        </div>
+      </li>`;
+    }).join('')}</ol>` : '<p class="ob-empty small muted">Nada encontrado para essa busca.</p>';
+  };
+  $('#q').addEventListener('input', e => { state.ui.q = e.target.value; renderToc(); });
+  $('.livro-page', app).addEventListener('click', async e => {
+    const act = e.target.closest('[data-act]');
+    if (act) {
+      const a = act.dataset.act;
+      if (a === 'copy') {
+        const json = exportBase();
+        try { await navigator.clipboard.writeText(json); toast('Base copiada para a área de transferência'); }
+        catch (err) { downloadFile('livros-de-partidas.json', json, 'application/json'); toast('Base baixada como arquivo JSON'); }
+      } else if (a === 'edit') {
+        const r = await bookFormModal({ title: 'Editar livro', name: b.name, color: b.color, confirm: 'Salvar' });
+        if (!r) return;
+        b.name = r.name.trim().slice(0, 60); b.color = r.color; saveBooks(); render(); toast('Livro atualizado');
+      } else if (a === 'del-book') {
+        const ok = await confirmModal({ title: `Excluir o livro "${b.name}"?`, text: `O livro some da estante. As ${plural(n, 'partida continua salva', 'partidas continuam salvas')} em Todas as partidas.`, confirm: 'Excluir livro' });
+        if (!ok) return;
+        state.books = state.books.filter(x => x.id !== b.id); saveBooks();
+        toast('Livro excluído');
+        location.hash = '#/partidas';
+      } else if (a === 'add') {
+        const all = sortedGames();
+        if (!all.length) { toast('Analise uma partida primeiro'); return; }
+        const ids = await checklistModal({
+          title: `Partidas em "${b.name}"`, text: 'Marque as partidas que devem estar neste livro.', confirm: 'Salvar',
+          items: all.map(r => ({ id: r.id, label: `${r.headers.White || 'Brancas'} × ${r.headers.Black || 'Pretas'}`, sub: `${r.headers.Result || '*'} · ${r.opening}${r.headers.Date && !/\?/.test(r.headers.Date) ? ' · ' + fmtDate(r.headers.Date) : ''}`, checked: b.ids.includes(r.id) })),
+        });
+        if (!ids) return;
+        b.ids = ids; saveBooks(); render(); toast('Livro atualizado');
+      }
+      return;
+    }
+    const bk = e.target.closest('[data-books]');
+    if (bk) { e.stopPropagation(); if (await pickBooksFor(bk.dataset.books)) render(); return; }
+    const rm = e.target.closest('[data-rm]');
+    if (rm) { e.stopPropagation(); b.ids = b.ids.filter(x => x !== rm.dataset.rm); saveBooks(); render(); toast(`Partida tirada de "${b.name}"`); return; }
     const del = e.target.closest('[data-del]');
     if (del) {
       e.stopPropagation();
       const r = state.games.find(g => g.id === del.dataset.del);
       if (!r) return;
+      const inBooks = booksOf(r.id).length;
       const ok = await confirmModal({
         title: 'Excluir partida?',
-        text: `${r.headers.White || 'Brancas'} × ${r.headers.Black || 'Pretas'}${r.headers.Date ? ' (' + fmtDate(r.headers.Date) + ')' : ''} será removida do livro de partidas, junto com as avaliações lance a lance. Essa ação não pode ser desfeita.`,
+        text: `${r.headers.White || 'Brancas'} × ${r.headers.Black || 'Pretas'}${r.headers.Date ? ' (' + fmtDate(r.headers.Date) + ')' : ''} será apagada, com as avaliações e os seus comentários${inBooks ? `, e sai de ${plural(inBooks, 'livro', 'livros')}` : ''}. Essa ação não pode ser desfeita.`,
         confirm: 'Excluir partida',
       });
-      if (ok) { state.games = state.games.filter(g => g.id !== r.id); saveGames(); renderBook(); toast('Partida excluída'); }
+      if (ok) { deleteGame(r.id); render(); toast('Partida excluída'); }
       return;
     }
     const row = e.target.closest('[data-open]');
     if (row) location.hash = '#/partida/' + row.dataset.open;
   });
-  renderBook();
+  renderToc();
 }
-function renderBook() {
-  const box = $('#book');
-  if (!box) return;
-  const all = sortedGames();
-  if (!all.length) {
-    box.innerHTML = `<div class="empty"><h3>Seu livro ainda está vazio</h3><p>Analise uma partida e ela aparece aqui automaticamente.</p><a class="btn btn-primary btn-display" href="#/nova">Nova análise</a></div>`;
-    return;
+
+/* Escolhe em quais livros fica uma partida (com opção de criar um livro novo). Devolve true se mudou. */
+async function pickBooksFor(gid) {
+  const r = state.games.find(g => g.id === gid);
+  if (!r) return false;
+  const res = await checklistModal({
+    title: 'Livros desta partida', text: 'Ela sempre fica em Todas as partidas. Marque os livros temáticos onde ela também deve estar.', confirm: 'Salvar', allowNew: true,
+    items: state.books.map(b => ({ id: b.id, label: b.name, color: bookColor(b.color), checked: b.ids.includes(gid) })),
+  });
+  if (!res) return false;
+  for (const b of state.books) {
+    const has = b.ids.includes(gid), want = res.includes(b.id);
+    if (want && !has) b.ids.push(gid);
+    if (!want && has) b.ids = b.ids.filter(x => x !== gid);
   }
-  const q = state.ui.q.trim().toLowerCase();
-  const list = all.filter(r => !q || [r.headers.White, r.headers.Black, r.opening, r.headers.Event].join(' ').toLowerCase().includes(q));
-  const lastDate = new Date(all[0].createdAt || Date.now()).toLocaleDateString('pt-BR', { day: '2-digit', month: 'short', year: 'numeric' });
-  const who = n => (isMe(n) ? `<b>${esc(n)}</b>` : esc(n || '—'));
-  box.innerHTML = `<div class="book-layout">
-    <div>
-      <div class="book-cover"><div class="page"></div><div class="page"></div>
-        <div class="cover"><div><div class="kicker">Sua coleção</div><h2>Livro de partidas</h2></div>${icon('pawn', 'pawn')}
-          <div class="count"><b>${String(all.length).padStart(2, '0')} partida${all.length > 1 ? 's' : ''}</b><span>analisadas e salvas</span></div></div>
-      </div>
-      <p class="book-meta">Última análise: ${esc(lastDate)}</p>
-    </div>
-    <div>
-      <div class="tbl-card">
-        <div class="tbl-head"><h2>Partidas analisadas <span class="pill">${String(all.length).padStart(2, '0')}</span></h2><span class="small faint">Sua base de partidas</span></div>
-        <div class="tbl-scroll"><table>
-          <thead><tr><th>Data</th><th>Brancas</th><th>Pretas</th><th>Resultado</th><th>Abertura</th><th class="n">Precisão B / P</th><th class="n">Ações</th></tr></thead>
-          <tbody>${list.length ? list.map(r => {
-            const h = r.headers, s = r.summary || {};
-            return `<tr class="clickable" data-open="${esc(r.id)}"><td class="num">${esc(fmtDate(h.Date))}</td><td>${who(h.White)}</td><td>${who(h.Black)}</td><td>${esc(h.Result || '*')}</td><td>${esc(r.opening)}</td>
-              <td class="n">${fmt1(s.w && s.w.acc)} / ${fmt1(s.b && s.b.acc)}</td>
-              <td class="n"><div class="row-actions"><a class="btn btn-soft btn-sm" href="#/partida/${esc(r.id)}">Abrir</a><button class="btn btn-sm" data-del="${esc(r.id)}">Excluir</button></div></td></tr>`;
-          }).join('') : '<tr><td colspan="7" class="muted" style="text-align:center">Nada encontrado para essa busca.</td></tr>'}</tbody>
-        </table></div>
-        <div class="tbl-foot"><span>Exibindo ${list.length} de ${all.length} partidas</span><span>Avaliações lance a lance</span></div>
-      </div>
-      <p class="note">${icon('info')} Abra uma partida para rever os lances e as avaliações.</p>
-    </div>
-  </div>`;
+  if (res.newBook) newBook(res.newBook.name, res.newBook.color).ids.push(gid);
+  saveBooks();
+  toast('Livros atualizados');
+  return true;
+}
+
+/* Nome e cor de capa de um livro. Devolve { name, color } ou null. */
+function bookFormModal({ title, name = '', color = 'verde', confirm = 'Salvar' }) {
+  return new Promise(resolve => {
+    const root = $('#modal-root');
+    root.innerHTML = `<div class="modal-backdrop"><form class="modal modal-form" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+      <div class="modal-text"><h2 id="modal-title">${esc(title)}</h2></div>
+      <div class="field"><label class="label" for="bk-name">Nome do livro</label><input id="bk-name" class="input" maxlength="60" required placeholder="ex.: Siciliana, Finais de torre, Torneio de março" value="${esc(name)}"></div>
+      <div class="field"><span class="label">Cor da capa</span><div class="swatches" role="radiogroup">${BOOK_COLORS.map(([v, l, c]) => `<button type="button" role="radio" class="swatch-btn" data-c="${v}" aria-checked="${v === color}" title="${l}" aria-label="${l}" style="--bk:${c}"></button>`).join('')}</div></div>
+      <div class="actions"><button type="submit" class="btn btn-primary">${esc(confirm)}</button><button type="button" class="btn" data-r="0">Cancelar</button></div>
+    </form></div>`;
+    let col = color;
+    const close = v => { root.innerHTML = ''; document.removeEventListener('keydown', onKey); resolve(v); };
+    const onKey = e => { if (e.key === 'Escape') close(null); };
+    document.addEventListener('keydown', onKey);
+    const form = $('form', root);
+    form.addEventListener('submit', e => { e.preventDefault(); const nm = $('#bk-name').value.trim(); if (nm) close({ name: nm, color: col }); });
+    $('.modal-backdrop', root).addEventListener('click', e => {
+      if (e.target.classList.contains('modal-backdrop') || e.target.closest('[data-r="0"]')) return close(null);
+      const sw = e.target.closest('[data-c]');
+      if (sw) { col = sw.dataset.c; for (const x of $$('[data-c]', root)) x.setAttribute('aria-checked', String(x === sw)); }
+    });
+    $('#bk-name').focus();
+  });
+}
+
+/* Lista com caixas de marcar. items: [{ id, label, sub?, color?, checked }].
+   Devolve a lista de ids marcados (com .newBook = { name, color } se allowNew e preenchido) ou null. */
+function checklistModal({ title, text, items, confirm = 'Salvar', allowNew = false }) {
+  return new Promise(resolve => {
+    const root = $('#modal-root');
+    root.innerHTML = `<div class="modal-backdrop"><form class="modal modal-form" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+      <div class="modal-text"><h2 id="modal-title">${esc(title)}</h2>${text ? `<p class="small muted">${esc(text)}</p>` : ''}</div>
+      ${items.length ? `<div class="checklist">${items.map((it, i) => `<label class="check-row">
+        <input type="checkbox" data-i="${i}"${it.checked ? ' checked' : ''}>
+        ${it.color ? `<span class="mini-book" style="--bk:${it.color}"></span>` : ''}
+        <span><b>${esc(it.label)}</b>${it.sub ? `<small>${esc(it.sub)}</small>` : ''}</span></label>`).join('')}</div>` : allowNew ? '<p class="small muted">Você ainda não tem livros temáticos. Crie o primeiro abaixo.</p>' : ''}
+      ${allowNew ? `<div class="field"><label class="label" for="nb-name">Novo livro (opcional)</label><input id="nb-name" class="input" maxlength="60" placeholder="Nome de um livro novo para esta partida"></div>` : ''}
+      <div class="actions"><button type="submit" class="btn btn-primary">${esc(confirm)}</button><button type="button" class="btn" data-r="0">Cancelar</button></div>
+    </form></div>`;
+    const close = v => { root.innerHTML = ''; document.removeEventListener('keydown', onKey); resolve(v); };
+    const onKey = e => { if (e.key === 'Escape') close(null); };
+    document.addEventListener('keydown', onKey);
+    $('form', root).addEventListener('submit', e => {
+      e.preventDefault();
+      const ids = $$('[data-i]', root).filter(x => x.checked).map(x => items[+x.dataset.i].id);
+      const nm = allowNew ? $('#nb-name').value.trim() : '';
+      if (nm) ids.newBook = { name: nm, color: BOOK_COLORS[state.books.length % BOOK_COLORS.length][0] };
+      close(ids);
+    });
+    $('.modal-backdrop', root).addEventListener('click', e => {
+      if (e.target.classList.contains('modal-backdrop') || e.target.closest('[data-r="0"]')) close(null);
+    });
+    const first = $('input', root);
+    if (first) first.focus();
+  });
 }
 
 /* ---------- Estatísticas ---------- */
@@ -1581,7 +1971,7 @@ function viewEstatisticas(app) {
   const apply = () => { state.ui.statsUser = $('#me').value.trim(); renderStats(); };
   $('#apply').addEventListener('click', apply);
   $('#me').addEventListener('keydown', e => { if (e.key === 'Enter') apply(); });
-  $('#stats').addEventListener('click', e => { const r = e.target.closest('[data-q]'); if (r) location.hash = '#/partidas?q=' + encodeURIComponent(r.dataset.q); });
+  $('#stats').addEventListener('click', e => { const r = e.target.closest('[data-q]'); if (r) location.hash = '#/partidas/todas?q=' + encodeURIComponent(r.dataset.q); });
   renderStats();
 }
 function renderStats() {
@@ -1635,8 +2025,33 @@ function renderStats() {
 }
 
 /* ---------- Configurações ---------- */
+/* As configurações são editadas num rascunho (state.ui.cfgDraft) e só valem ao clicar em "Salvar configurações".
+   Aparência e tema do tabuleiro aparecem na hora como prévia; se a pessoa sair sem salvar, voltam ao que estava. */
+const CFG_TEXT = ['username', 'lichess', 'chesscom'];
+const cfgClean = d => Object.fromEntries(Object.keys(DEFAULTS).map(k => [k, CFG_TEXT.includes(k) ? String(d[k] ?? '').trim() : d[k]]));
+const cfgDirty = () => {
+  const d = state.ui.cfgDraft;
+  if (!d) return false;
+  const c = cfgClean(d);
+  return Object.keys(DEFAULTS).some(k => c[k] !== state.settings[k]);
+};
+function saveConfigDraft() {
+  const d = state.ui.cfgDraft;
+  if (!d) return;
+  const s = state.settings, c = cfgClean(d);
+  if (c.depth !== s.depth) state.ui.depth = c.depth;
+  if (c.username !== s.username) state.ui.statsUser = null;
+  if (c.orientation !== s.orientation) rv.id = null;
+  Object.assign(s, c);
+  saveSettings();
+  state.ui.cfgDraft = { ...s };
+}
+function discardConfigDraft() {
+  state.ui.cfgDraft = null;
+  applyTheme();
+}
 function viewConfig(app) {
-  const s = state.settings;
+  const s = state.ui.cfgDraft || (state.ui.cfgDraft = { ...state.settings });
   const last = sortedGames()[0];
   const swatch = (a, b) => Array.from({ length: 16 }, (_, i) => `<i style="background:${(Math.floor(i / 4) + (i % 4)) % 2 ? b : a}"></i>`).join('');
   app.innerHTML = `
@@ -1672,65 +2087,83 @@ function viewConfig(app) {
           <div class="seg" id="orient"><button type="button" data-o="white" aria-pressed="${s.orientation === 'white'}">Brancas embaixo</button><button type="button" data-o="mine" aria-pressed="${s.orientation === 'mine'}">Minha cor embaixo</button></div></div>
       </section>
       <section class="card stack"><h2>Dados</h2>
-        <p class="small muted">${state.games.length} partida${state.games.length === 1 ? '' : 's'} salva${state.games.length === 1 ? '' : 's'} neste navegador${last ? ' · última análise em ' + new Date(last.createdAt).toLocaleDateString('pt-BR', { day: '2-digit', month: 'short', year: 'numeric' }) : ''}</p>
+        <p class="small muted">${state.games.length} partida${state.games.length === 1 ? '' : 's'} e ${state.books.length} livro${state.books.length === 1 ? '' : 's'} temático${state.books.length === 1 ? '' : 's'} salvos neste navegador${last ? ' · última análise em ' + new Date(last.createdAt).toLocaleDateString('pt-BR', { day: '2-digit', month: 'short', year: 'numeric' }) : ''}</p>
         <div class="row"><button class="btn" id="export">Exportar base (JSON)</button><label class="btn" for="import">Importar base</label><input type="file" id="import" accept=".json,application/json" hidden></div>
         <div><button class="btn btn-danger" id="wipe"${state.games.length ? '' : ' disabled'}>Apagar todas as partidas</button></div>
       </section>
     </div>
   </div>
+  <div class="save-bar" id="save-bar"><span id="save-status"></span><button type="button" class="btn" id="cfg-discard">Descartar</button><button type="button" class="btn btn-primary" id="cfg-save">Salvar configurações</button></div>
   <p class="credits">Motor: <a href="https://github.com/nmrugg/stockfish.js" target="_blank" rel="noopener">Stockfish.js 19</a> (GPLv3) · Regras: <a href="https://github.com/jhlywa/chess.js" target="_blank" rel="noopener">chess.js</a> (BSD) · Peças: cburnett (CC BY-SA 3.0) · Fonte: Inter.</p>`;
 
-  const saved = () => { saveSettings(); toast('Configurações salvas'); };
+  const mark = () => {
+    const dirty = cfgDirty();
+    $('#cfg-save').disabled = !dirty;
+    $('#cfg-discard').disabled = !dirty;
+    $('#save-bar').classList.toggle('dirty', dirty);
+    $('#save-status').textContent = dirty ? 'Você tem alterações não salvas' : 'Nenhuma alteração pendente';
+  };
+  const changed = () => { applyTheme(s); mark(); };
   for (const el of $$('[data-k]')) {
-    el.addEventListener('change', () => {
+    el.addEventListener(el.tagName === 'INPUT' && el.type !== 'checkbox' ? 'input' : 'change', () => {
       const k = el.dataset.k;
-      s[k] = el.type === 'checkbox' ? el.checked : k === 'depth' ? +el.value : el.value.trim();
-      if (k === 'depth') state.ui.depth = s.depth;
-      if (k === 'username') state.ui.statsUser = null;
-      saved();
+      s[k] = el.type === 'checkbox' ? el.checked : k === 'depth' ? +el.value : el.value;
+      changed();
     });
   }
-  $('#themes').addEventListener('click', e => {
-    const b = e.target.closest('[data-theme]');
+  const seg = (sel, attr, key) => $(sel).addEventListener('click', e => {
+    const b = e.target.closest(`[${attr}]`);
     if (!b) return;
-    s.theme = b.dataset.theme;
-    for (const t of $$('#themes .theme')) t.setAttribute('aria-pressed', String(t === b));
-    saved();
+    s[key] = b.getAttribute(attr);
+    for (const t of $$(`${sel} [${attr}]`)) t.setAttribute('aria-pressed', String(t === b));
+    changed();
   });
-  $('#appearance').addEventListener('click', e => {
-    const b = e.target.closest('[data-a]');
-    if (!b) return;
-    s.appearance = b.dataset.a;
-    for (const t of $$('#appearance button')) t.setAttribute('aria-pressed', String(t === b));
-    saved();
-  });
-  $('#orient').addEventListener('click', e => {
-    const b = e.target.closest('[data-o]');
-    if (!b) return;
-    s.orientation = b.dataset.o;
-    for (const t of $$('#orient button')) t.setAttribute('aria-pressed', String(t === b));
-    rv.id = null;
-    saved();
-  });
-  $('#export').addEventListener('click', () => downloadFile('livro-de-partidas.json', JSON.stringify(sortedGames(), null, 1), 'application/json'));
+  seg('#themes', 'data-theme', 'theme');
+  seg('#appearance', 'data-a', 'appearance');
+  seg('#orient', 'data-o', 'orientation');
+  const save = () => { if (!cfgDirty()) return; saveConfigDraft(); mark(); toast('Configurações salvas'); };
+  $('#cfg-save').addEventListener('click', save);
+  $('#cfg-discard').addEventListener('click', () => { discardConfigDraft(); render(); toast('Alterações descartadas'); });
+  const onKey = e => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); save(); } };
+  document.addEventListener('keydown', onKey);
+  cleanup = () => document.removeEventListener('keydown', onKey);
+  leaveGuard = {
+    dirty: cfgDirty, stays: r => r.name === 'config', save: saveConfigDraft, discard: discardConfigDraft,
+    title: 'Sair sem salvar as configurações?', text: 'Você mudou algumas configurações e ainda não salvou. Se sair agora, essas mudanças serão perdidas.',
+  };
+  applyTheme(s);
+  mark();
+  $('#export').addEventListener('click', () => downloadFile('livros-de-partidas.json', exportBase(), 'application/json'));
   $('#import').addEventListener('change', async e => {
     const f = e.target.files[0];
     e.target.value = '';
     if (!f) return;
     try {
       const data = JSON.parse(await f.text());
-      const list = (Array.isArray(data) ? data : []).filter(r => r && r.id && r.pgn && Array.isArray(r.evals) && r.headers);
+      const games = Array.isArray(data) ? data : data && Array.isArray(data.games) ? data.games : [];
+      const list = games.filter(r => r && r.id && r.pgn && Array.isArray(r.evals) && r.headers);
       if (!list.length) throw new Error('vazio');
       for (const r of list) { try { r.summary = summaryOf(analyzeRecord(r)); r.sv = SUMMARY_VERSION; } catch (err) { continue; } saveGame(r); }
-      toast(`${list.length} partida(s) importada(s)`);
+      // Livros: junta com os que já existem (mesmo id ou mesmo nome)
+      let nb = 0;
+      for (const b of (data && Array.isArray(data.books) ? data.books : [])) {
+        if (!b || !b.name || !Array.isArray(b.ids)) continue;
+        const ids = b.ids.filter(id => state.games.some(g => g.id === id));
+        const cur = state.books.find(x => x.id === b.id) || state.books.find(x => x.name.toLowerCase() === String(b.name).toLowerCase());
+        if (cur) cur.ids = [...new Set([...cur.ids, ...ids])];
+        else { state.books.push({ id: b.id || 'b' + Date.now().toString(36) + nb, name: String(b.name).slice(0, 60), color: BOOK_COLORS.some(x => x[0] === b.color) ? b.color : 'verde', ids, createdAt: b.createdAt || Date.now() }); nb++; }
+      }
+      saveBooks();
+      toast(`${list.length} partida(s) importada(s)${nb ? ` e ${nb} livro(s)` : ''}`);
       render();
     } catch (err) { toast('Arquivo inválido: use um JSON exportado por este app.'); }
   });
   $('#wipe').addEventListener('click', async () => {
-    const ok = await confirmModal({ title: 'Apagar todas as partidas?', text: `As ${state.games.length} partidas salvas neste navegador serão removidas. Exporte a base antes se quiser guardar uma cópia. Essa ação não pode ser desfeita.`, confirm: 'Apagar tudo' });
+    const ok = await confirmModal({ title: 'Apagar todas as partidas?', text: `As ${state.games.length} partidas salvas neste navegador serão removidas (os livros ficam, vazios). Exporte a base antes se quiser guardar uma cópia. Essa ação não pode ser desfeita.`, confirm: 'Apagar tudo' });
     if (!ok) return;
     state.games = [];
-    saveGames();
+    for (const b of state.books) b.ids = [];
+    saveGames(); saveBooks();
     analysisCache.clear();
     toast('Todas as partidas foram apagadas');
     render();
@@ -1739,7 +2172,7 @@ function viewConfig(app) {
 
 /* ---------- Início do app ---------- */
 applyTheme();
-window.addEventListener('hashchange', render);
+window.addEventListener('hashchange', onHashChange);
 if (typeof Chess !== 'function') {
   $('#app').innerHTML = '<div class="empty"><h3>Não foi possível carregar as regras do xadrez</h3><p>O arquivo chess.js vem da internet (cdnjs). Confira a conexão e recarregue a página.</p></div>';
 } else {

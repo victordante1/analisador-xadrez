@@ -38,8 +38,8 @@ function boardSVG(fen, opts = {}) {
     for (let v = 0; v < 8; v++) {
       const f = flip ? 7 - v : v, rr = flip ? 0 : 7;
       const r2 = flip ? 7 - v : v, f2 = flip ? 7 : 0;
-      h += `<text x="${v + 0.95}" y="7.95" font-size=".2" text-anchor="end" font-family="Inter, sans-serif" font-weight="700" fill="${(rr + f) % 2 ? 'var(--coord-on-dark)' : 'var(--coord-on-light)'}">${FILES[f]}</text>`;
-      h += `<text x=".05" y="${v + 0.22}" font-size=".2" font-family="Inter, sans-serif" font-weight="700" fill="${(r2 + f2) % 2 ? 'var(--coord-on-dark)' : 'var(--coord-on-light)'}">${8 - r2}</text>`;
+      h += `<text x="${v + 0.95}" y="7.95" font-size=".2" text-anchor="end" font-family="Inter, sans-serif" font-weight="700" letter-spacing="0" fill="${(rr + f) % 2 ? 'var(--coord-on-dark)' : 'var(--coord-on-light)'}">${FILES[f]}</text>`;
+      h += `<text x=".05" y="${v + 0.22}" font-size=".2" font-family="Inter, sans-serif" font-weight="700" letter-spacing="0" fill="${(r2 + f2) % 2 ? 'var(--coord-on-dark)' : 'var(--coord-on-light)'}">${8 - r2}</text>`;
     }
   }
   // Casa embaixo da peça arrastada

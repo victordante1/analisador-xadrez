@@ -5,6 +5,8 @@ Site para analisar partidas de xadrez direto no navegador, com o Stockfish. Feit
 - Busque as partidas de qualquer jogador no Lichess ou no Chess.com e escolha quais analisar, ou cole um PGN / envie um arquivo
 - Veja a classificação de cada lance, a precisão de cada jogador e o gráfico de avaliação
 - Teste outros lances no tabuleiro com o Stockfish analisando ao vivo
+- Organize as partidas em livros por tema (todas ficam também em Todas as partidas)
+- Comente os lances com as suas palavras e guarde as suas impressões da partida junto com a análise
 - Desenhe setas e marque casas com o botão direito
 - Livro de partidas, estatísticas, dark mode e light mode
 
@@ -12,7 +14,7 @@ Site para analisar partidas de xadrez direto no navegador, com o Stockfish. Feit
 
 Abra o `index.html` no navegador. Se o motor não carregar, rode o `iniciar-servidor.bat` (precisa do Python) e acesse http://localhost:8000.
 
-Precisa de internet: o chess.js, o Stockfish e a fonte vêm de CDNs (o Stockfish 19 vem do jsDelivr, ~1,8 MB na primeira vez).
+Precisa de internet: o chess.js, o Stockfish e a fonte vêm de CDNs. O Stockfish 19 completo vem do unpkg e tem ~95 MB: o primeiro carregamento demora; depois o navegador guarda o arquivo.
 
 Mais detalhes sobre a estrutura, as telas e o design system no [GUIA.md](GUIA.md).
 

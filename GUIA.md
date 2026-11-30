@@ -7,7 +7,7 @@ Site estático (HTML + CSS + JS puro) que analisa partidas de xadrez com o Stock
 - **Mais simples:** dê dois cliques em `index.html`.
 - **Se o motor não carregar** abrindo direto: dê dois cliques em `iniciar-servidor.bat` (usa o Python) e acesse http://localhost:8000.
 
-Precisa de internet: o chess.js, o Stockfish e as fontes vêm de CDNs (cdnjs, jsDelivr e Google Fonts).
+Precisa de internet: o chess.js, o Stockfish e as fontes vêm de CDNs (cdnjs, unpkg e Google Fonts).
 
 ## Estrutura
 
@@ -18,7 +18,7 @@ css/style.css     todo o visual; cores e fontes ficam nos tokens do :root
 js/data.js        peças (cburnett), tabela de aberturas e partida de exemplo
 js/online.js      busca de partidas no Lichess e no Chess.com (APIs públicas)
 js/analysis.js    leitura de PGN, classificação dos lances, precisão e fases
-js/engine.js      Stockfish 19 num Web Worker (WebAssembly lite, 1 thread; Stockfish 10 como reserva)
+js/engine.js      Stockfish num Web Worker: 19 completo → 19 Lite → 10 (o primeiro que carregar)
 js/board.js       desenho do tabuleiro e do gráfico de avaliação (SVG)
 js/app.js         roteador, telas e a fila de análise
 ```
@@ -34,6 +34,30 @@ js/app.js         roteador, telas e a fila de análise
 | `#/partidas` | Livro de partidas |
 | `#/estatisticas` | Estatísticas |
 | `#/config` | Configurações |
+
+## Motor
+
+O site sempre tenta o **Stockfish 19 completo** (rede neural grande, ~95 MB, vem do unpkg). Na primeira vez a tela mostra o download; depois o navegador guarda o arquivo (no servidor local ele fica no Cache Storage). Se ele não carregar, o site usa o Stockfish 19 Lite e, por último, o Stockfish 10. Cada partida guarda qual motor a analisou (`rec.engine`), e isso aparece na Revisão, nos Detalhes e no livro. Partidas analisadas antes disso aparecem como Stockfish 10.
+
+## Livros de partidas
+
+- `#/partidas` é a **estante**: o livro **Todas as partidas** (sempre lá, com tudo o que foi analisado) e os livros temáticos que você criar em **Novo livro** (nome + cor da capa).
+- `#/partidas/<id>` abre o livro: folha de rosto à esquerda (número de partidas, sua precisão média, ações) e o **Índice** à direita, com busca.
+- Para pôr uma partida num livro: botão **Livros** no índice ou na barra da partida (dá para criar um livro novo ali mesmo), **Adicionar partidas** dentro do livro, ou escolher o livro em **Nova análise → Salvar no livro**.
+- **Tirar do livro** só tira daquele livro; **Excluir** (em Todas as partidas) apaga a partida e a tira de todos os livros. Excluir um livro não apaga as partidas.
+- Os livros ficam em `xa-books` (`[{ id, name, color, ids }]`). A base exportada agora é `{ games, books }`; bases antigas (só a lista de partidas) continuam sendo importadas.
+- Ao abrir uma partida ela começa sempre no primeiro lance; trocar entre Revisão e Detalhes mantém o lance.
+
+## Seus comentários
+
+- Na **Revisão**, abaixo do veredito, **Comentar** abre um campo para escrever sobre o lance exibido. **Salvar** (ou Ctrl+Enter) guarda; lances com comentário ganham um ponto no histórico.
+- Em **Detalhes**, o card **Suas impressões da partida** guarda o que você achou da partida e lista os comentários dos lances (clique para ir ao lance).
+- Ficam em `rec.notes` (`{ lance: texto }`) e `rec.impressions`, saem no JSON exportado, entram na busca do livro e vão como `{comentários}` no PGN baixado.
+- Texto não salvo fica como rascunho enquanto você navega pela partida. Ao sair dela com algo pendente, o site pergunta: salvar e sair, sair sem salvar ou continuar editando.
+
+## Configurações
+
+As mudanças só valem ao clicar em **Salvar configurações** (ou Ctrl+S). Aparência e tema do tabuleiro aparecem na hora como prévia. Ao sair da tela com mudanças pendentes, o site pergunta antes; ao fechar ou recarregar a aba, o navegador avisa.
 
 ## Testar lances com o Stockfish ao vivo
 
@@ -62,7 +86,7 @@ Por dentro: `LiveAnalyzer` em `js/engine.js` é um segundo Stockfish (separado d
 
 ## Onde os dados ficam
 
-Tudo no `localStorage` do navegador (`xa-games` e `xa-settings`). Use **Configurações → Exportar base** para guardar uma cópia.
+Tudo no `localStorage` do navegador (`xa-games`, `xa-books` e `xa-settings`). Use **Configurações → Exportar base** para guardar uma cópia.
 
 ## Design system
 
