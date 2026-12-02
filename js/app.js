@@ -395,18 +395,9 @@ function viewHome(app) {
   const recent = sortedGames().slice(0, 3);
   const last = recent[0], a = last ? getAnalysis(last) : null;
   const replay = a && a.g.moves.length ? { rec: last, a } : null;
-  const h = replay ? last.headers : null;
   app.innerHTML = `<section class="home">
     <div class="home-title"><h1>Analisador de Partidas</h1><p>Cole uma partida, deixe o Stockfish trabalhar e veja onde a vantagem mudou de lado.</p></div>
-    ${replay ? `<a class="home-board replay" href="#/partida/${esc(last.id)}" aria-label="Abrir a análise de ${esc(nameOf(h, 'w'))} × ${esc(nameOf(h, 'b'))}">
-        <div class="replay-head"><span class="replay-kicker">Última partida analisada</span><span class="replay-open">Abrir análise ${icon('next')}</span></div>
-        <div id="home-board">${boardSVG(new Chess().fen(), { coords: state.settings.coords })}</div>
-        <div class="replay-foot">
-          <div class="replay-who"><b>${esc(nameOf(h, 'w'))} × ${esc(nameOf(h, 'b'))}</b><span>${esc(h.Result || '*')} · ${esc(last.opening)}</span></div>
-          <span class="replay-move" id="replay-move"></span>
-        </div>
-        <div class="replay-progress"><i id="replay-bar"></i></div>
-      </a>`
+    ${replay ? `<a class="home-board replay" id="home-board" href="#/partida/${esc(last.id)}" aria-label="Abrir a análise da última partida">${boardSVG(new Chess().fen(), { coords: state.settings.coords })}</a>`
       : `<div class="home-board">${boardSVG(new Chess().fen(), { coords: state.settings.coords })}</div>`}
     <div class="row" style="justify-content:center">
       <a class="btn btn-primary btn-lg btn-display" href="#/nova">Nova análise</a>
@@ -417,10 +408,11 @@ function viewHome(app) {
   updateHomeJob();
   if (replay) startReplay(replay);
 }
-/* Recapitulação da última partida na home: os lances passam sozinhos, com a nota de cada um,
-   e recomeçam do início ao chegar no fim. Pausa quando a aba não está visível. */
+/* Recapitulação da última partida na home: só o tabuleiro, sem nomes, notas ou placar.
+   Os lances passam sozinhos e recomeçam do início ao chegar no fim; clicar abre a análise.
+   Pausa quando a aba não está visível. */
 function startReplay({ rec, a }) {
-  const { g, rows } = a, n = g.moves.length;
+  const { g } = a, n = g.moves.length;
   const mineBlack = rec.side === 'b' || (isMe(g.headers.Black) && !isMe(g.headers.White));
   const flip = state.settings.orientation === 'mine' && mineBlack;
   const STEP = 1100, HOLD_END = 3200, HOLD_START = 1400;
@@ -428,8 +420,8 @@ function startReplay({ rec, a }) {
   const draw = animate => {
     const box = $('#home-board');
     if (!box) return;
-    const m = ply > 0 ? g.moves[ply - 1] : null, r = ply > 0 ? rows[ply - 1] : null;
-    box.innerHTML = boardSVG(g.fens[ply], { flip, last: m, coords: state.settings.coords, badge: m && r ? { sq: m.to, cls: r.cls } : null, popBadge: true });
+    const m = ply > 0 ? g.moves[ply - 1] : null;
+    box.innerHTML = boardSVG(g.fens[ply], { flip, last: m, coords: state.settings.coords });
     if (animate && m) {
       const mv = new Chess(g.fens[ply - 1]).move({ from: m.from, to: m.to, promotion: m.lan[4] });
       if (mv) {
@@ -441,10 +433,6 @@ function startReplay({ rec, a }) {
         }, flip);
       }
     }
-    $('#replay-move').innerHTML = m
-      ? `<b>${moveNum(ply, m.color)} ${esc(m.san)}${r && CLS_SYM[r.cls] ? `<sup class="s-${r.cls}">${CLS_SYM[r.cls]}</sup>` : ''}</b>${r ? `<span class="replay-cls">${clsDot(r)}${CLS_LABEL[r.cls]}</span>` : ''}`
-      : '<b>Posição inicial</b><span class="replay-cls">lance a lance</span>';
-    $('#replay-bar').style.width = (ply / n * 100) + '%';
   };
   const tick = () => {
     if (stopped) return;
