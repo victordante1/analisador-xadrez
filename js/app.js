@@ -49,6 +49,9 @@ const ICON = {
   book: '<path d="M5 5.5A2.5 2.5 0 0 1 7.5 3H19v15H7.5A2.5 2.5 0 0 0 5 20.5z"/><path d="M5 20.5A2.5 2.5 0 0 1 7.5 18H19v3H7.5"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   bookmark: '<path d="M6.5 3.5h11v17l-5.5-4-5.5 4z"/>',
+  folder: '<path d="M3.5 6.5a2 2 0 0 1 2-2h4l2 2.5h7a2 2 0 0 1 2 2v8.5a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/>',
+  chevron: '<path d="M9 6l6 6-6 6"/>',
+  seal: '<circle cx="12" cy="9.5" r="5.5"/><path d="M8.8 14.2 7.5 21l4.5-2.4 4.5 2.4-1.3-6.8"/>',
   pawn: '<circle cx="12" cy="6.5" r="3"/><path d="M9.5 10.5h5l1.2 5.5H8.3zM6.5 20.5h11l-1.2-4.5H7.7z"/>',
 };
 const icon = (name, cls = 'icon') => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICON[name]}</svg>`;
@@ -136,8 +139,29 @@ state.books = store.get('xa-books', []).filter(b => b && b.id && typeof b.name =
 /* O nome é opcional: sem nome, a capa fica só com a foto (ou a cor), como a capa de um livro de verdade.
    Fora da capa (listas, títulos, avisos) aparece "Livro sem título". */
 const bookTitle = b => b.name || 'Livro sem título';
-for (const b of state.books) if (!Array.isArray(b.pos)) b.pos = []; // livros de antes das posições
-const saveBooks = () => store.set('xa-books', state.books);
+for (const b of state.books) { if (!Array.isArray(b.pos)) b.pos = []; if (!Array.isArray(b.folders)) b.folders = []; } // livros antigos
+/* Pastas: dentro de um livro temático, as partidas podem ficar em pastas (temas).
+   b.folders = [{ id, name, ids: [ids das partidas], closed? }]; uma partida fica em no máximo uma pasta do livro,
+   e as que não estão em nenhuma aparecem em "Sem pasta". closed guarda se a pasta está recolhida. */
+function saveBooks() {
+  for (const b of state.books) for (const f of b.folders) f.ids = [...new Set(f.ids)].filter(id => b.ids.includes(id));
+  store.set('xa-books', state.books);
+}
+const newFolderId = () => 'f' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+/* Selo de uma partida (rec.seal): uma peça, para marcar a partida do jeito que quiser (importância, tema, nível…). */
+const SEALS = [['P', 'Peão'], ['B', 'Bispo'], ['N', 'Cavalo'], ['R', 'Torre'], ['Q', 'Dama'], ['K', 'Rei']];
+const SEAL_NAME = Object.fromEntries(SEALS);
+/* Peças simples e preenchidas, desenhadas para ler bem pequenas (24×24) */
+const SEAL_PATH = {
+  P: '<circle cx="12" cy="7" r="3.4"/><path d="M8.8 11.2h6.4l1.7 6.3H7.1z"/><rect x="5.5" y="18.3" width="13" height="3.2" rx="1.2"/>',
+  B: '<circle cx="12" cy="3.6" r="1.5"/><path d="M12 5.2c2.9 2.2 4 4.4 4 6.5 0 1.6-1 2.8-1.8 3.5H9.8C9 14.5 8 13.3 8 11.7c0-2.1 1.1-4.3 4-6.5z"/><path d="M9.3 16h5.4l1.2 2.3H8.1z"/><rect x="5.5" y="18.3" width="13" height="3.2" rx="1.2"/>',
+  N: '<path d="M7.5 17.5c0-3.4 1.6-5.4 3.8-7l-2.6.6-1.9-1.4 3.4-4.4c.6-1 1.7-1.9 3.2-1.9 3.2 0 5.3 3.3 5.3 7.4v6.7z"/><rect x="5.5" y="18.3" width="13" height="3.2" rx="1.2"/>',
+  R: '<path d="M6.5 3.5h2.6v2.1h1.6V3.5h2.6v2.1h1.6V3.5h2.6v4.6l-1.8 1.7v7.7H8.3V9.8L6.5 8.1z"/><rect x="5.5" y="18.3" width="13" height="3.2" rx="1.2"/>',
+  Q: '<circle cx="4.6" cy="7" r="1.6"/><circle cx="12" cy="4.4" r="1.6"/><circle cx="19.4" cy="7" r="1.6"/><path d="M4.8 8.6 7.4 17.5h9.2l2.6-8.9-4.4 3.4L12 6.3l-2.8 5.7z"/><rect x="5.5" y="18.3" width="13" height="3.2" rx="1.2"/>',
+  K: '<path d="M11 2h2v2h2v2h-2v2.6h-2V6H9V4h2z"/><path d="M12 9.2c3.6 0 6.3 1.4 6.3 3.4 0 1.7-1.5 3.4-2.6 4.9H8.3C7.2 16 5.7 14.3 5.7 12.6c0-2 2.7-3.4 6.3-3.4z"/><rect x="5.5" y="18.3" width="13" height="3.2" rx="1.2"/>',
+};
+const sealSVG = (s, cls = 'seal-ic') => `<svg class="${cls}" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">${SEAL_PATH[s]}</svg>`;
+const sealHTML = s => (SEAL_PATH[s] ? `<span class="seal seal-${s}" title="Selo: ${SEAL_NAME[s]}" aria-label="Selo: ${SEAL_NAME[s]}">${sealSVG(s)}</span>` : '');
 const bookById = id => (id === ALL_BOOK ? { id: ALL_BOOK, name: 'Coleção completa', color: 'verde', all: true, ids: [], pos: [] } : state.books.find(b => b.id === id) || null);
 const bookGames = b => (b.all ? sortedGames() : sortedGames().filter(g => b.ids.includes(g.id)));
 const booksOf = gid => state.books.filter(b => b.ids.includes(gid));
@@ -195,7 +219,7 @@ function deletePosition(pid) {
 /* Uma posição aberta no tabuleiro de análise vira uma "partida" sem lances que começa nela. */
 const posRecord = p => ({ id: 'pos:' + p.id, pgn: `[SetUp "1"]\n[FEN "${p.fen}"]\n\n*`, evals: [], headers: {}, notes: {} });
 function newBook(name, color, cover) {
-  const b = { id: 'b' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), name: String(name || '').trim().slice(0, 60), color, ids: [], pos: [], createdAt: Date.now() };
+  const b = { id: 'b' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), name: String(name || '').trim().slice(0, 60), color, ids: [], pos: [], folders: [], createdAt: Date.now() };
   if (cover) b.cover = cover;
   state.books.push(b);
   saveBooks();
@@ -1955,7 +1979,7 @@ function viewLivro(app, route, id) {
 
   const renderToc = () => {
     const q = state.ui.q.trim().toLowerCase();
-    const list = games.filter(r => !q || [r.headers.White, r.headers.Black, r.opening, r.headers.Event, r.impressions, ...Object.values(r.notes || {})].join(' ').toLowerCase().includes(q));
+    const list = games.filter(r => !q || [r.headers.White, r.headers.Black, r.opening, r.headers.Event, r.impressions, SEAL_NAME[r.seal], ...b.folders.filter(f => f.ids.includes(r.id)).map(f => f.name), ...Object.values(r.notes || {})].join(' ').toLowerCase().includes(q));
     const plist = positions.filter(p => !q || [posTitle(p), p.note, posFrom(p)].join(' ').toLowerCase().includes(q));
     const who = nm => (isMe(nm) ? `<b class="me">${esc(nm)}</b>` : esc(nm || '—'));
     const box = $('#toc');
@@ -1967,22 +1991,47 @@ function viewLivro(app, route, id) {
     }
     if (!list.length && !plist.length) { box.innerHTML = '<p class="ob-empty small muted">Nada encontrado para essa busca.</p>'; return; }
     const both = n && np; // com os dois tipos no livro, cada lista ganha um título
-    const gamesHTML = list.length ? `${both ? `<h3 class="toc-sec">Partidas <span>${pad2(list.length)}</span></h3>` : ''}<ol class="toc">${list.map(r => {
+    const item = r => {
       const h = r.headers, s = r.summary || {}, others = booksOf(r.id).filter(x => x.id !== b.id);
       const noted = r.impressions || (r.notes && Object.keys(r.notes).length);
-      return `<li class="toc-item" data-open="${esc(r.id)}">
+      return `<li class="toc-item" data-open="${esc(r.id)}"${b.all ? '' : ` draggable="true" data-drag="${esc(r.id)}"`}>
         <span class="toc-n">${games.indexOf(r) + 1}</span>
         <div class="toc-main">
-          <div class="toc-line"><span class="toc-players">${who(h.White)} × ${who(h.Black)}</span><span class="toc-res">${esc(h.Result || '*')}</span></div>
+          <div class="toc-line">${sealHTML(r.seal)}<span class="toc-players">${who(h.White)} × ${who(h.Black)}</span><span class="toc-res">${esc(h.Result || '*')}</span></div>
           <div class="toc-sub">${esc(r.opening)}${h.Date && !/\?/.test(h.Date) ? ' · ' + esc(fmtDate(h.Date)) : ''} · precisão ${fmt1(s.w && s.w.acc)} / ${fmt1(s.b && s.b.acc)} · ${esc(engineOf(r))}${r.depth ? ', prof. ' + r.depth : ''}${noted ? ' · <span class="toc-noted">com comentários</span>' : ''}</div>
           ${b.all && others.length ? `<div class="toc-books">${others.map(x => `<span class="chip" style="--bk:${bookColor(x.color)}">${esc(bookTitle(x))}</span>`).join('')}</div>` : ''}
         </div>
         <div class="toc-acts">
+          <button type="button" class="btn btn-sm ic" data-seal="${esc(r.id)}" title="${r.seal ? 'Trocar o selo' : 'Pôr um selo'}" aria-label="Selo">${r.seal ? sealSVG(r.seal, 'icon') : icon('seal')}</button>
+          ${b.all ? '' : `<button type="button" class="btn btn-sm ic" data-move="${esc(r.id)}" title="Mover para uma pasta" aria-label="Mover para uma pasta">${icon('folder')}</button>`}
           <button type="button" class="btn btn-sm" data-books="${esc(r.id)}" title="Escolher os livros desta partida">${icon('book')} Livros</button>
           ${b.all ? `<button type="button" class="btn btn-sm btn-ghost-danger" data-del="${esc(r.id)}">Excluir</button>` : `<button type="button" class="btn btn-sm" data-rm="${esc(r.id)}" title="Tira só deste livro; a partida continua salva">Tirar do livro</button>`}
         </div>
       </li>`;
-    }).join('')}</ol>` : '';
+    };
+    const ol = rs => `<ol class="toc">${rs.map(item).join('')}</ol>`;
+    let gamesHTML = '';
+    if (b.all) gamesHTML = list.length ? `${both ? `<h3 class="toc-sec">Partidas <span>${pad2(list.length)}</span></h3>` : ''}${ol(list)}` : '';
+    else if (n) {
+      // Livro temático: pastas (recolhíveis) e, embaixo, as partidas sem pasta
+      const inFolder = new Set(b.folders.flatMap(f => f.ids));
+      const loose = list.filter(r => !inFolder.has(r.id));
+      const folds = b.folders.map(f => {
+        const fl = list.filter(r => f.ids.includes(r.id));
+        if (q && !fl.length) return '';
+        const isOpen = q ? true : !f.closed;
+        return `<section class="fold${isOpen ? ' open' : ''}" data-fold="${esc(f.id)}">
+          <div class="fold-head" role="button" tabindex="0" aria-expanded="${isOpen}" data-fold-toggle="${esc(f.id)}">
+            ${icon('chevron', 'icon fold-chev')}${icon('folder', 'icon fold-ic')}<span class="fold-name">${esc(f.name)}</span><span class="fold-n">${fl.length}</span>
+            <span class="fold-acts"><button type="button" class="btn btn-sm" data-fold-rename="${esc(f.id)}">Renomear</button><button type="button" class="btn btn-sm btn-ghost-danger" data-fold-del="${esc(f.id)}">Excluir pasta</button></span>
+          </div>
+          <div class="fold-body"><div class="fold-inner">${fl.length ? ol(fl) : '<p class="fold-empty">Pasta vazia. Arraste partidas para cá ou use o botão de pasta de uma partida.</p>'}</div></div>
+        </section>`;
+      }).join('');
+      gamesHTML = `<div class="toc-bar"><h3 class="toc-sec">Partidas <span>${pad2(list.length)}</span></h3><button type="button" class="btn btn-soft btn-sm" data-act="new-folder">${icon('plus')} Nova pasta</button></div>
+        ${folds}
+        ${loose.length || (b.folders.length && !q) ? `<div class="fold-loose" data-fold-loose>${b.folders.length ? '<div class="fold-loose-head">Sem pasta</div>' : ''}${loose.length ? ol(loose) : '<p class="fold-empty">Todas as partidas estão em pastas.</p>'}</div>` : ''}`;
+    }
     const posHTML = plist.length ? `${both ? `<h3 class="toc-sec">Posições <span>${pad2(plist.length)}</span></h3>` : ''}<ul class="pos-grid">${plist.map(p => {
       const others = booksOfPos(p.id).filter(x => x.id !== b.id);
       return `<li class="pos-item" data-open-pos="${esc(p.id)}" tabindex="0" aria-label="${esc(posTitle(p))}">
@@ -2003,8 +2052,57 @@ function viewLivro(app, route, id) {
   };
   $('#q').addEventListener('input', e => { state.ui.q = e.target.value; renderToc(); });
   const page = $('.livro-page', app);
+  const folderById = fid => b.folders.find(f => f.id === fid);
+  /* Abre ou recolhe uma pasta sem redesenhar a lista (a altura anima pelo CSS) */
+  const toggleFolder = fid => {
+    const f = folderById(fid), sec = $(`[data-fold="${CSS.escape(fid)}"]`, page);
+    if (!f || !sec) return;
+    const isOpen = !sec.classList.contains('open');
+    sec.classList.toggle('open', isOpen);
+    $('.fold-head', sec).setAttribute('aria-expanded', isOpen);
+    if (!state.ui.q.trim()) { f.closed = !isOpen; saveBooks(); } // com busca, as pastas abrem só para mostrar o resultado
+  };
+  const moveToFolder = (gid, fid) => {
+    for (const f of b.folders) f.ids = f.ids.filter(x => x !== gid);
+    const f = fid && folderById(fid);
+    if (f) { f.ids.push(gid); f.closed = false; }
+    saveBooks(); renderToc();
+    toast(f ? `Partida movida para "${f.name}"` : 'Partida tirada da pasta');
+  };
+  const askFolderName = async (title, value = '', confirm = 'Criar pasta') => {
+    const nm = await promptModal({ title, label: 'Nome da pasta', value, placeholder: 'ex.: Siciliana, Finais de torre, Erros de cálculo', confirm });
+    return nm ? nm.slice(0, 60) : null;
+  };
   page.addEventListener('keydown', e => {
     if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[data-open-pos]')) { e.preventDefault(); location.hash = '#/posicao/' + e.target.dataset.openPos; }
+    if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[data-fold-toggle]')) { e.preventDefault(); toggleFolder(e.target.dataset.foldToggle); }
+  });
+  // Arrastar uma partida para uma pasta (ou para "Sem pasta")
+  let dragId = null;
+  page.addEventListener('dragstart', e => {
+    const it = e.target.closest('[data-drag]');
+    if (!it) return;
+    dragId = it.dataset.drag;
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', dragId);
+    it.classList.add('dragging-row');
+  });
+  page.addEventListener('dragend', () => { dragId = null; for (const x of $$('.dragging-row, .drop-over', page)) x.classList.remove('dragging-row', 'drop-over'); });
+  const dropZone = e => e.target.closest('[data-fold], [data-fold-loose]');
+  page.addEventListener('dragover', e => {
+    const z = dragId && dropZone(e);
+    if (!z) return;
+    e.preventDefault();
+    for (const x of $$('.drop-over', page)) if (x !== z) x.classList.remove('drop-over');
+    z.classList.add('drop-over');
+  });
+  page.addEventListener('drop', e => {
+    const z = dragId && dropZone(e);
+    if (!z) return;
+    e.preventDefault();
+    const gid = dragId, fid = z.dataset.fold || null;
+    const now = b.folders.find(f => f.ids.includes(gid));
+    if ((now ? now.id : null) !== fid) moveToFolder(gid, fid);
   });
   page.addEventListener('click', async e => {
     const act = e.target.closest('[data-act]');
@@ -2044,6 +2142,11 @@ function viewLivro(app, route, id) {
         b.ids = ids.filter(x => x.startsWith('g:')).map(x => x.slice(2));
         b.pos = ids.filter(x => x.startsWith('p:')).map(x => x.slice(2));
         saveBooks(); render(); toast('Livro atualizado');
+      } else if (a === 'new-folder') {
+        const nm = await askFolderName('Nova pasta');
+        if (!nm) return;
+        b.folders.push({ id: newFolderId(), name: nm, ids: [] });
+        saveBooks(); renderToc(); toast(`Pasta "${nm}" criada`);
       } else if (a === 'add-pos') {
         const r = await positionFormModal({ title: 'Adicionar posição', askFen: true, books: b.all ? [] : [b.id], confirm: 'Salvar posição' });
         if (!r) return;
@@ -2057,6 +2160,63 @@ function viewLivro(app, route, id) {
     if (bk) { e.stopPropagation(); if (await pickBooksFor(bk.dataset.books)) render(); return; }
     const pbk = e.target.closest('[data-pbooks]');
     if (pbk) { e.stopPropagation(); if (await pickBooksFor(pbk.dataset.pbooks, 'pos')) render(); return; }
+    const sl = e.target.closest('[data-seal]');
+    if (sl) {
+      e.stopPropagation();
+      const r = state.games.find(g => g.id === sl.dataset.seal);
+      if (!r) return;
+      const s = await sealModal(r.seal || '');
+      if (s == null || s === (r.seal || '')) return;
+      if (s) r.seal = s; else delete r.seal;
+      saveGames(); renderToc();
+      toast(s ? `Selo: ${SEAL_NAME[s]}` : 'Selo tirado');
+      return;
+    }
+    const mv = e.target.closest('[data-move]');
+    if (mv) {
+      e.stopPropagation();
+      const gid = mv.dataset.move, now = b.folders.find(f => f.ids.includes(gid));
+      const v = await choiceModal({
+        title: 'Mover para a pasta', text: now ? `Agora ela está em "${now.name}".` : 'Agora ela está sem pasta.',
+        actions: [
+          ...b.folders.filter(f => f !== now).map(f => ({ label: f.name, value: f.id, cls: 'btn-soft' })),
+          ...(now ? [{ label: 'Sem pasta', value: '-', cls: 'btn-soft' }] : []),
+          { label: 'Nova pasta…', value: '+', cls: 'btn-primary' },
+          { label: 'Cancelar', value: null },
+        ],
+      });
+      if (v == null) return;
+      if (v === '+') {
+        const nm = await askFolderName('Nova pasta', '', 'Criar e mover');
+        if (!nm) return;
+        const f = { id: newFolderId(), name: nm, ids: [] };
+        b.folders.push(f);
+        moveToFolder(gid, f.id);
+      } else moveToFolder(gid, v === '-' ? null : v);
+      return;
+    }
+    const fr = e.target.closest('[data-fold-rename]');
+    if (fr) {
+      e.stopPropagation();
+      const f = folderById(fr.dataset.foldRename);
+      const nm = f && await askFolderName('Renomear pasta', f.name, 'Salvar');
+      if (!nm) return;
+      f.name = nm; saveBooks(); renderToc(); toast('Pasta renomeada');
+      return;
+    }
+    const fd = e.target.closest('[data-fold-del]');
+    if (fd) {
+      e.stopPropagation();
+      const f = folderById(fd.dataset.foldDel);
+      if (!f) return;
+      const k = f.ids.length;
+      const ok = await confirmModal({ title: `Excluir a pasta "${f.name}"?`, text: k ? `${k === 1 ? 'A partida dela volta' : `As ${k} partidas dela voltam`} para "Sem pasta" e ${k === 1 ? 'continua' : 'continuam'} no livro.` : 'A pasta está vazia.', confirm: 'Excluir pasta' });
+      if (!ok) return;
+      b.folders = b.folders.filter(x => x !== f); saveBooks(); renderToc(); toast('Pasta excluída');
+      return;
+    }
+    const ft = e.target.closest('[data-fold-toggle]');
+    if (ft) { toggleFolder(ft.dataset.foldToggle); return; }
     const rm = e.target.closest('[data-rm]');
     if (rm) { e.stopPropagation(); b.ids = b.ids.filter(x => x !== rm.dataset.rm); saveBooks(); render(); toast(b.name ? `Partida tirada de "${b.name}"` : 'Partida tirada do livro'); return; }
     const prm = e.target.closest('[data-prm]');
@@ -2095,6 +2255,44 @@ function viewLivro(app, route, id) {
     if (prow) location.hash = '#/posicao/' + prow.dataset.openPos;
   });
   renderToc();
+}
+
+/* Janela com um campo de texto. Devolve o texto (sem espaços nas pontas) ou null. */
+function promptModal({ title, label, value = '', placeholder = '', confirm = 'Salvar' }) {
+  return new Promise(resolve => {
+    const root = $('#modal-root');
+    root.innerHTML = `<div class="modal-backdrop"><form class="modal modal-form" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+      <div class="modal-text"><h2 id="modal-title">${esc(title)}</h2></div>
+      <div class="field"><label class="label" for="pm-in">${esc(label)}</label><input id="pm-in" class="input" maxlength="60" required placeholder="${esc(placeholder)}" value="${esc(value)}" autocomplete="off"></div>
+      <div class="actions"><button type="submit" class="btn btn-primary">${esc(confirm)}</button><button type="button" class="btn" data-r="0">Cancelar</button></div>
+    </form></div>`;
+    const close = v => { root.innerHTML = ''; document.removeEventListener('keydown', onKey); resolve(v); };
+    const onKey = e => { if (e.key === 'Escape') close(null); };
+    document.addEventListener('keydown', onKey);
+    $('form', root).addEventListener('submit', e => { e.preventDefault(); const v = $('#pm-in').value.trim(); if (v) close(v); });
+    $('.modal-backdrop', root).addEventListener('click', e => { if (e.target.classList.contains('modal-backdrop') || e.target.closest('[data-r="0"]')) close(null); });
+    const inp = $('#pm-in'); inp.focus(); inp.select();
+  });
+}
+/* Escolha do selo de uma partida. Devolve 'P'…'K', '' (sem selo) ou null (cancelou). */
+function sealModal(current = '') {
+  return new Promise(resolve => {
+    const root = $('#modal-root');
+    root.innerHTML = `<div class="modal-backdrop"><div class="modal seal-modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+      <div class="modal-text"><h2 id="modal-title">Selo da partida</h2><p class="small muted">Marque a partida com uma peça, do jeito que fizer sentido para você.</p></div>
+      <div class="seal-grid">${SEALS.map(([s, nm]) => `<button type="button" class="seal-opt" data-s="${s}" aria-pressed="${current === s}">${sealHTML(s)}<span>${nm}</span></button>`).join('')}</div>
+      <div class="actions">${current ? '<button type="button" class="btn" data-s="">Tirar o selo</button>' : ''}<button type="button" class="btn" data-r="0">Cancelar</button></div>
+    </div></div>`;
+    const close = v => { root.innerHTML = ''; document.removeEventListener('keydown', onKey); resolve(v); };
+    const onKey = e => { if (e.key === 'Escape') close(null); };
+    document.addEventListener('keydown', onKey);
+    $('.modal-backdrop', root).addEventListener('click', e => {
+      const o = e.target.closest('[data-s]');
+      if (o) return close(o.dataset.s);
+      if (e.target.classList.contains('modal-backdrop') || e.target.closest('[data-r="0"]')) close(null);
+    });
+    ($('.seal-opt[aria-pressed="true"]', root) || $('.seal-opt', root)).focus();
+  });
 }
 
 /* Escolhe em quais livros fica uma partida (kind 'game') ou uma posição (kind 'pos'),
@@ -2768,8 +2966,13 @@ function viewConfig(app) {
         const ids = b.ids.filter(id => state.games.some(g => g.id === id));
         const pos = (Array.isArray(b.pos) ? b.pos : []).map(x => posMap[x]).filter(Boolean);
         const cur = state.books.find(x => x.id === b.id) || (b.name ? state.books.find(x => x.name.toLowerCase() === String(b.name).toLowerCase()) : null);
-        if (cur) { cur.ids = [...new Set([...cur.ids, ...ids])]; cur.pos = [...new Set([...cur.pos, ...pos])]; if (!cur.cover && isCoverData(b.cover)) cur.cover = b.cover; }
-        else { state.books.push({ id: b.id || 'b' + Date.now().toString(36) + nb, name: String(b.name).slice(0, 60), color: BOOK_COLORS.some(x => x[0] === b.color) ? b.color : 'verde', ids, pos, createdAt: b.createdAt || Date.now(), ...(isCoverData(b.cover) ? { cover: b.cover } : {}) }); nb++; }
+        const folders = (Array.isArray(b.folders) ? b.folders : []).filter(f => f && f.id && typeof f.name === 'string' && Array.isArray(f.ids))
+          .map(f => ({ id: f.id, name: f.name.slice(0, 60), ids: f.ids.filter(id => ids.includes(id)), ...(f.closed ? { closed: true } : {}) }));
+        if (cur) {
+          cur.ids = [...new Set([...cur.ids, ...ids])]; cur.pos = [...new Set([...cur.pos, ...pos])]; if (!cur.cover && isCoverData(b.cover)) cur.cover = b.cover;
+          for (const f of folders) if (!cur.folders.some(x => x.id === f.id)) cur.folders.push(f);
+        }
+        else { state.books.push({ id: b.id || 'b' + Date.now().toString(36) + nb, name: String(b.name).slice(0, 60), color: BOOK_COLORS.some(x => x[0] === b.color) ? b.color : 'verde', ids, pos, folders, createdAt: b.createdAt || Date.now(), ...(isCoverData(b.cover) ? { cover: b.cover } : {}) }); nb++; }
       }
       saveBooks();
       let cfg = false;

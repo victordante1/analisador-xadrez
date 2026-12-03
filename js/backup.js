@@ -208,7 +208,7 @@ async function backupInit() {
     const ids = new Set(fromSnap.map(r => r.id));
     state.games = fromSnap.concat(state.games.filter(r => !ids.has(r.id)));
     state.books = (snap.books || []).filter(b => b && b.id && typeof b.name === 'string' && Array.isArray(b.ids));
-    for (const b of state.books) if (!Array.isArray(b.pos)) b.pos = [];
+    for (const b of state.books) { if (!Array.isArray(b.pos)) b.pos = []; if (!Array.isArray(b.folders)) b.folders = []; }
     if (Array.isArray(snap.positions)) {
       const fromSnapP = snap.positions.filter(p => p && p.id && typeof p.fen === 'string');
       const pids = new Set(fromSnapP.map(p => p.id));

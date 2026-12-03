@@ -48,7 +48,7 @@ O site sempre tenta o **Stockfish 19 completo** (rede neural grande, ~95 MB, vem
 - Para pôr uma partida num livro: botão **Livros** no índice ou na barra da partida (dá para criar um livro novo ali mesmo), **Escolher partidas e posições** dentro do livro, ou escolher o livro em **Nova análise → Salvar no livro**.
 - **Tirar do livro** só tira daquele livro; **Excluir** (na Coleção completa) apaga a partida ou a posição e a tira de todos os livros. Excluir um livro não apaga nada do que está nele.
 - **Foto da capa:** em Novo livro ou **Renomear ou trocar capa**, escolha uma foto do computador (ou arraste uma para a capa) e arraste a foto na prévia para escolher a parte que aparece. Ela é recortada em 3:4, reduzida para 480×640 e guardada como JPEG dentro do próprio livro (`cover`), então entra no backup e na base exportada. **Tirar foto** volta para a capa só com a cor. O nome é opcional: sem nome, a capa fica só com a foto (ou a cor), como a capa de um livro de verdade; fora da capa ele aparece como “Livro sem título”.
-- Os livros ficam em `xa-books` (`[{ id, name, color, ids, pos, cover? }]`: `ids` são as partidas e `pos` as posições). A base exportada agora é `{ games, books, positions }`; bases antigas (só a lista de partidas, ou sem posições) continuam sendo importadas.
+- Os livros ficam em `xa-books` (`[{ id, name, color, ids, pos, folders, cover? }]`: `ids` são as partidas e `pos` as posições). A base exportada agora é `{ games, books, positions }`; bases antigas (só a lista de partidas, ou sem posições) continuam sendo importadas.
 
 ### Posições
 
@@ -62,6 +62,14 @@ O site sempre tenta o **Stockfish 19 completo** (rede neural grande, ~95 MB, vem
 - Abrir uma posição (`#/posicao/<id>`) usa o mesmo tabuleiro da Revisão: o Stockfish ao vivo, a seta do melhor lance e os lances testados, avaliados como numa partida. O tabuleiro abre do lado de quem joga. Ali dá para editar o título e o comentário, copiar o FEN e escolher os livros.
 - A mesma posição não é salva duas vezes: salvar de novo só abre os livros dela.
 - Ficam em `xa-positions` (`[{ id, fen, title, note, createdAt, src? }]`). Apagar a partida de onde a posição saiu não apaga a posição; só o link some.
+### Pastas e selos
+
+- **Pastas** (só nos livros temáticos): **Nova pasta** no índice cria uma pasta (um tema). Clique no cabeçalho da pasta para abrir ou recolher, e o site lembra como ela ficou. As partidas que não estão em nenhuma pasta aparecem em **Sem pasta**.
+- Para pôr uma partida numa pasta: arraste a linha da partida até a pasta (ou até "Sem pasta"), ou use o botão de pasta da partida (dá para criar a pasta ali mesmo). Uma partida fica em uma pasta só dentro de cada livro.
+- Passando o mouse no cabeçalho aparecem **Renomear** e **Excluir pasta**. Excluir uma pasta não tira as partidas do livro: elas voltam para "Sem pasta".
+- Com uma busca ativa, as pastas com resultado abrem sozinhas e as vazias somem. O nome da pasta também entra na busca.
+- **Selo**: o botão de selo da partida marca a partida com uma peça (peão, bispo, cavalo, torre, dama ou rei), desenhada preenchida num círculo de cor própria. O selo é da partida, então aparece em todos os livros onde ela está, e o nome do selo entra na busca (ex.: "dama").
+- Ficam em `b.folders` (`[{ id, name, ids, closed? }]`) e em `rec.seal` (`P`, `B`, `N`, `R`, `Q` ou `K`); entram no backup e na base exportada.
 - Ao abrir uma partida ela começa sempre no primeiro lance; trocar entre Revisão e Detalhes mantém o lance.
 
 ## Seus comentários
