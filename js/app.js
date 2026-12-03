@@ -258,7 +258,7 @@ document.addEventListener('click', e => {
   if (!e.isTrusted) return;
   const el = e.target.closest('button, a[href], label.btn, [role="button"]');
   if (!el || el.disabled || el.matches('[data-fold-toggle]') || el.closest('.board-wrap, [data-go], .mv, [data-pv], .switch, .promo')) return;
-  Sfx.play('tap');
+  Sfx.play(el.matches('a.bk') ? 'page' : 'tap'); // livro da estante: folhas passando
 }, true);
 document.addEventListener('change', e => { if (e.target.matches('.switch input')) Sfx.play(e.target.checked ? 'on' : 'off'); });
 /* ---------- Alterações não salvas ----------
@@ -2928,7 +2928,7 @@ function viewConfig(app) {
     </div>
   </div>
   <div class="save-bar" id="save-bar"><span id="save-status"></span><button type="button" class="btn" id="cfg-discard">Descartar</button><button type="button" class="btn btn-primary" id="cfg-save">Salvar configurações</button></div>
-  <p class="credits">Motor: <a href="https://github.com/nmrugg/stockfish.js" target="_blank" rel="noopener">Stockfish.js 19</a> (GPLv3) · Regras: <a href="https://github.com/jhlywa/chess.js" target="_blank" rel="noopener">chess.js</a> (BSD) · Peças: cburnett (CC BY-SA 3.0) · Fonte: Inter.</p>`;
+  <p class="credits">Motor: <a href="https://github.com/nmrugg/stockfish.js" target="_blank" rel="noopener">Stockfish.js 19</a> (GPLv3) · Regras: <a href="https://github.com/jhlywa/chess.js" target="_blank" rel="noopener">chess.js</a> (BSD) · Peças: cburnett (CC BY-SA 3.0) · Fonte: Inter · Som de página: <a href="https://commons.wikimedia.org/wiki/File:Turning_a_page.ogg" target="_blank" rel="noopener">planish</a> (domínio público).</p>`;
 
   const mark = () => {
     const dirty = cfgDirty();

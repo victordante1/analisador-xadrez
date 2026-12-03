@@ -31,6 +31,47 @@ const Sfx = (() => {
   const unlock = () => {
     if (prefs().sound === 'off') return;
     if (init() && ctx.state === 'suspended') ctx.resume();
+    loadRecordings();
+  };
+  /* Gravações reais (poucas; o resto é sintetizado). Carregam no primeiro gesto. Se não carregarem
+     (sem internet não é o caso, mas abrindo o index.html direto do disco o fetch falha), fica o som sintetizado. */
+  const REC = {
+    // "Turning a page" (planish, pdsounds.org, via Wikimedia Commons): domínio público.
+    // A gravação tem 3,4 s; a página vira entre 1,40 s e 2,40 s. Usa só o fim do giro e a folha deitando
+    // (1,88 s → 2,28 s), um pouco acelerado (rate 1.2, que também devolve parte do tom original, que o autor
+    // tinha baixado dois semitons): ~0,33 s, na duração dos outros sons da interface.
+    page: { url: 'sounds/page-turn.mp3', from: 1.88, to: 2.28, rate: 1.2, gain: 3.5 },
+  };
+  /* Os arquivos já são baixados ao abrir o site (são pequenos); a decodificação precisa do contexto de áudio,
+     então acontece no primeiro gesto, a tempo do clique que vem logo depois. */
+  const recBufs = {}, recPending = {};
+  const recData = Object.fromEntries(Object.entries(REC).map(([name, r]) => [name,
+    fetch(r.url).then(res => (res.ok ? res.arrayBuffer() : Promise.reject())).catch(() => null)]));
+  let recLoading = false;
+  const loadRecordings = () => {
+    if (recLoading || !ctx) return;
+    recLoading = true;
+    for (const [name, p] of Object.entries(recData)) {
+      recPending[name] = p.then(ab => ab && new Promise((ok, fail) => ctx.decodeAudioData(ab, ok, fail)))
+        .then(buf => { if (buf) recBufs[name] = buf; return !!buf; })
+        .catch(() => false);
+    }
+  };
+  /* Toca o trecho [from, to] de uma gravação, com entrada e saída suaves para não estalar. */
+  const playRec = (t, name) => {
+    const r = REC[name], buf = recBufs[name];
+    if (!buf) return false;
+    const len = (r.to - r.from) / r.rate;
+    const s = ctx.createBufferSource();
+    s.buffer = buf; s.playbackRate.value = r.rate;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(r.gain, t + 0.03);
+    g.gain.setValueAtTime(r.gain, t + len - 0.08);
+    g.gain.linearRampToValueAtTime(0, t + len);
+    s.connect(g).connect(out);
+    s.start(t, r.from, r.to - r.from);
+    return true;
   };
   addEventListener('pointerdown', unlock, true);
   addEventListener('keydown', unlock, true);
@@ -91,6 +132,36 @@ const Sfx = (() => {
     s.start(t, Math.random() * 0.02); s.stop(t + dur + 0.02);
     for (let x = t + 0.02; x < t + dur * 0.9; x += 0.012 + Math.random() * 0.018) click(x, 1800 + Math.random() * 1400, gain * (0.25 + Math.random() * 0.3), 0.006, 1.5);
   };
+  /* Página virando, gerada amostra a amostra (mais natural que somar ruídos prontos):
+     - o "fsss" do papel cortando o ar, que cresce até o meio do giro e cai mais rápido do que subiu;
+     - uma oscilação irregular de intensidade (a folha ondulando);
+     - estalinhos de papel, concentrados quando a folha descola (início) e quando deita (fim);
+     - um baque grave e curto da folha tocando as outras.
+     Guarda algumas variações para não gerar de novo a cada clique. */
+  const pageBufs = [];
+  const makePage = () => {
+    const sr = ctx.sampleRate, dur = 0.36, n = Math.floor(sr * dur);
+    const buf = ctx.createBuffer(1, n, sr), d = buf.getChannelData(0);
+    let m = 0.7, mt = 0.7, crack = 0, low = 0, peak = 0;
+    const hold = Math.floor(sr / 45);
+    for (let i = 0; i < n; i++) {
+      const x = i / n, y = x / 0.9;
+      const sw = y >= 1 ? 0 : Math.pow(y < 0.42 ? Math.sin(Math.PI / 2 * y / 0.42) : Math.cos(Math.PI / 2 * (y - 0.42) / 0.58), 1.5);
+      if (i % hold === 0) mt = 0.35 + Math.random() * 0.65;
+      m += (mt - m) * 0.003;
+      const p = x < 0.12 ? 0.006 : x > 0.78 && x < 0.93 ? 0.004 : 0.0008;
+      if (Math.random() < p) crack = (0.25 + Math.random() * 0.75) * (Math.random() < 0.5 ? -1 : 1);
+      crack *= 0.9;
+      const w = Math.random() * 2 - 1;
+      low += (w - low) * 0.025;
+      const th = x > 0.86 ? Math.exp(-(x - 0.86) * dur * 70) : 0;
+      const v = w * sw * m * 0.55 + crack * 0.5 * (0.3 + sw) + low * th * 3;
+      d[i] = v;
+      if (Math.abs(v) > peak) peak = Math.abs(v);
+    }
+    for (let i = 0; i < n; i++) d[i] *= 0.9 / peak;
+    return buf;
+  };
   /* Batida abafada: clique grave, como um dedo no tampo da mesa */
   const thud = (t, gain = 0.3) => noise(t, { freq: 700, q: 0.7, type: 'lowpass', dur: 0.045, gain });
 
@@ -127,7 +198,33 @@ const Sfx = (() => {
     success: t => { click(t, 3800, 0.14); click(t + 0.07, 5600, 0.16); },
     // Falha: duas batidas abafadas, mais espaçadas que o lance ilegal
     error: t => { thud(t, 0.26); thud(t + 0.14, 0.22); },
+    // Abrir um livro: uma página virando. Gravação real (REC.page, ~0,33 s); reserva sintetizada em makePage().
+    page: t => {
+      if (playRec(t, 'page')) return; // gravação real
+      // Primeiro gesto da sessão: a gravação ainda está decodificando. Espera até 0,3 s por ela;
+      // passou disso (ou falhou), toca a versão sintetizada.
+      const p = recPending.page, asked = performance.now();
+      if (p) { p.then(ok => { const now = ctx.currentTime + 0.005; if (!(ok && performance.now() - asked < 300 && playRec(now, 'page'))) synthPage(now); }); return; }
+      synthPage(t);
+    },
   };
+  /* Página sintetizada: reserva para quando a gravação não carrega (ex.: index.html aberto direto do disco). */
+  function synthPage(t) {
+      if (pageBufs.length < 4) pageBufs.push(makePage());
+      const s = ctx.createBufferSource();
+      s.buffer = pageBufs[Math.floor(Math.random() * pageBufs.length)];
+      s.playbackRate.value = 0.94 + Math.random() * 0.12; // cada página um pouco diferente
+      const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 380;
+      const pk = ctx.createBiquadFilter(); pk.type = 'peaking'; pk.frequency.value = 2800; pk.Q.value = 0.9; pk.gain.value = 4;
+      // O ar que a folha empurra: o som abre (fica mais claro) no meio do giro e fecha quando ela deita
+      const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.Q.value = 0.5;
+      lp.frequency.setValueAtTime(2600, t);
+      lp.frequency.linearRampToValueAtTime(8000, t + 0.15);
+      lp.frequency.linearRampToValueAtTime(3600, t + 0.34);
+      const g = ctx.createGain(); g.gain.value = 0.34;
+      s.connect(hp).connect(pk).connect(lp).connect(g).connect(out);
+      s.start(t);
+  }
 
   /* Toca um som. opts.prefs força preferências (prévia nas configurações). */
   const play = (name, opts = {}) => {

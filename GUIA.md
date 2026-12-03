@@ -19,6 +19,7 @@ js/data.js        peças (cburnett), tabela de aberturas e partida de exemplo
 js/online.js      busca de partidas no Lichess e no Chess.com (APIs públicas)
 js/backup.js      backup automático: banco do navegador (IndexedDB) e arquivo numa pasta
 js/sound.js       sons sintetizados na hora (Web Audio): peças e interface
+sounds/           gravações reais usadas pelo sound.js (página virando)
 js/analysis.js    leitura de PGN, classificação dos lances, precisão e fases
 js/engine.js      Stockfish num Web Worker: 19 completo → 19 Lite → 10 (o primeiro que carregar)
 js/board.js       desenho do tabuleiro e do gráfico de avaliação (SVG)
@@ -88,7 +89,7 @@ As mudanças só valem ao clicar em **Salvar configurações** (ou Ctrl+S). Apar
 
 Em **Configurações → Sons**: **Todos** (peças e interface), **Só peças** ou **Desligados**, mais o volume e o botão **Ouvir** (amostra de lance, captura, roque, xeque e mate). Fica salvo com as outras configurações.
 
-Não há arquivos de áudio: `js/sound.js` sintetiza cada som na hora com a Web Audio API (ruído filtrado + osciladores curtos), no estilo seco e discreto dos sons de sistema da Apple e do chess.com. **Tudo é clique, nenhum som tem nota musical**: o que muda a intenção é a força, o brilho (abafado ou estalado) e o ritmo dos toques.
+Quase tudo é sintetizado: `js/sound.js` gera cada som na hora com a Web Audio API (ruído filtrado + osciladores curtos), no estilo seco e discreto dos sons de sistema da Apple e do chess.com. **Tudo é clique, nenhum som tem nota musical**. A exceção é a página virando, que é uma gravação real (`sounds/page-turn.mp3`, domínio público); o trecho usado e o ganho ficam em `REC` no `js/sound.js`: o que muda a intenção é a força, o brilho (abafado ou estalado) e o ritmo dos toques.
 
 | Som | Quando toca |
 | --- | --- |
@@ -105,6 +106,7 @@ Não há arquivos de áudio: `js/sound.js` sintetiza cada som na hora com a Web 
 | `on` / `off` | chaves liga/desliga (estalo brilhante / abafado) |
 | `open` / `close` | abrir e recolher uma pasta (clique que sobe / desce de brilho) |
 | `drop` | mover uma partida para uma pasta |
+| `page` | abrir um livro da estante: gravação real de uma página virando (`sounds/page-turn.mp3`, trecho de ~0,33 s); se o arquivo não carregar, uma versão sintetizada (`makePage()`) |
 | `success` / `error` | análise concluída (dois estalos leves) ou com falha (duas batidas abafadas); configurações salvas |
 
 Para tocar um som no código: `Sfx.play('move')`. Os sons de lance saem de `moveSound()` no tabuleiro da revisão; a recapitulação automática da home fica muda. O navegador só libera o áudio depois do primeiro clique ou tecla.
@@ -168,4 +170,4 @@ Edite os tokens no topo de `css/style.css`. Para trocar a paleta inteira, basta 
 
 ## Créditos
 
-Stockfish.js 19 (GPLv3) · chess.js 0.10.3 (BSD) · peças cburnett (CC BY-SA 3.0) · Inter (Google Fonts).
+Stockfish.js 19 (GPLv3) · chess.js 0.10.3 (BSD) · peças cburnett (CC BY-SA 3.0) · Inter (Google Fonts) · som de página "Turning a page", de planish (pdsounds.org, via [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Turning_a_page.ogg), domínio público).
