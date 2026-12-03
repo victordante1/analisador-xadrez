@@ -18,6 +18,7 @@ css/style.css     todo o visual; cores e fontes ficam nos tokens do :root
 js/data.js        peças (cburnett), tabela de aberturas e partida de exemplo
 js/online.js      busca de partidas no Lichess e no Chess.com (APIs públicas)
 js/backup.js      backup automático: banco do navegador (IndexedDB) e arquivo numa pasta
+js/sound.js       sons sintetizados na hora (Web Audio): peças e interface
 js/analysis.js    leitura de PGN, classificação dos lances, precisão e fases
 js/engine.js      Stockfish num Web Worker: 19 completo → 19 Lite → 10 (o primeiro que carregar)
 js/board.js       desenho do tabuleiro e do gráfico de avaliação (SVG)
@@ -82,6 +83,31 @@ O site sempre tenta o **Stockfish 19 completo** (rede neural grande, ~95 MB, vem
 ## Configurações
 
 As mudanças só valem ao clicar em **Salvar configurações** (ou Ctrl+S). Aparência e tema do tabuleiro aparecem na hora como prévia. Ao sair da tela com mudanças pendentes, o site pergunta antes; ao fechar ou recarregar a aba, o navegador avisa.
+
+## Sons
+
+Em **Configurações → Sons**: **Todos** (peças e interface), **Só peças** ou **Desligados**, mais o volume e o botão **Ouvir** (amostra de lance, captura, roque, xeque e mate). Fica salvo com as outras configurações.
+
+Não há arquivos de áudio: `js/sound.js` sintetiza cada som na hora com a Web Audio API (ruído filtrado + osciladores curtos), no estilo seco e discreto dos sons de sistema da Apple e do chess.com. **Tudo é clique, nenhum som tem nota musical**: o que muda a intenção é a força, o brilho (abafado ou estalado) e o ritmo dos toques.
+
+| Som | Quando toca |
+| --- | --- |
+| `move` | lance comum (toque de madeira); também ao saltar vários lances |
+| `capture` | captura (toque mais firme e brilhante) |
+| `castle` | roque: as peças são arrastadas na madeira (chiado com micro-estalos), o rei pousa e a torre pousa logo depois, mais grave |
+| `check` | xeque: o toque e um estalo agudo e seco logo depois |
+| `promote` | promoção (o toque e um segundo, mais leve e alto); também ao pôr um selo numa partida |
+| `mate` | xeque-mate: dois toques firmes e rápidos |
+| `end` | empate (afogamento, repetição etc.): os mesmos dois toques, mais leves e graves |
+| `takeback` | voltar um lance (toque mais baixo e suave) |
+| `illegal` | soltar uma peça numa casa onde ela não pode ir (duas batidas abafadas) |
+| `tap` | clique em botões e links (só no modo Todos) |
+| `on` / `off` | chaves liga/desliga (estalo brilhante / abafado) |
+| `open` / `close` | abrir e recolher uma pasta (clique que sobe / desce de brilho) |
+| `drop` | mover uma partida para uma pasta |
+| `success` / `error` | análise concluída (dois estalos leves) ou com falha (duas batidas abafadas); configurações salvas |
+
+Para tocar um som no código: `Sfx.play('move')`. Os sons de lance saem de `moveSound()` no tabuleiro da revisão; a recapitulação automática da home fica muda. O navegador só libera o áudio depois do primeiro clique ou tecla.
 
 ## Testar lances com o Stockfish ao vivo
 

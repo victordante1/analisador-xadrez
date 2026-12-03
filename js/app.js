@@ -62,7 +62,7 @@ const SEC_PER_POS = { 8: 0.04, 10: 0.06, 12: 0.1, 14: 0.2, 16: 0.6, 18: 1.3, 20:
 const BOARD_THEMES = [['normal', 'Normal', '#ebe4cc', '#4f8b5d'], ['claro', 'Claro', '#f4f0e2', '#a8c8a2'], ['contraste', 'Contraste', '#e8e1c8', '#2f6e40']];
 /* Motor que analisou uma partida. Análises antigas, de antes de registrar o motor, foram feitas com o Stockfish 10. */
 const engineOf = r => (r && r.engine ? ENGINE_LABEL[r.engine] || r.engine : 'Stockfish 10');
-const DEFAULTS = { username: '', lichess: '', chesscom: '', depth: 12, arrow: true, evalbar: true, theme: 'normal', coords: true, orientation: 'mine', appearance: 'dark', live: true };
+const DEFAULTS = { username: '', lichess: '', chesscom: '', depth: 12, arrow: true, evalbar: true, theme: 'normal', coords: true, orientation: 'mine', appearance: 'dark', live: true, sound: 'all', volume: 70 };
 
 function fmtDuration(s) {
   if (!isFinite(s)) return '—';
@@ -247,7 +247,20 @@ function refreshSummaries() {
 }
 // Temas antigos (azuis) que não existem mais viram o Normal
 if (!BOARD_THEMES.some(t => t[0] === state.settings.theme)) state.settings.theme = 'normal';
+if (!['all', 'pieces', 'off'].includes(state.settings.sound)) state.settings.sound = 'all';
+if (!(state.settings.volume >= 0 && state.settings.volume <= 100)) state.settings.volume = 70;
 const saveSettings = () => { store.set('xa-settings', state.settings); applyTheme(); };
+/* Sons: nas configurações, a prévia usa o rascunho; no resto do app, o que está salvo */
+Sfx.setPrefs(() => state.ui.cfgDraft || state.settings);
+/* Clique suave nos botões e links. Fica de fora o que já tem som próprio: tabuleiro, navegação de lances,
+   chaves (liga/desliga) e cabeçalhos de pasta. Captura: toca mesmo quando o handler para a propagação. */
+document.addEventListener('click', e => {
+  if (!e.isTrusted) return;
+  const el = e.target.closest('button, a[href], label.btn, [role="button"]');
+  if (!el || el.disabled || el.matches('[data-fold-toggle]') || el.closest('.board-wrap, [data-go], .mv, [data-pv], .switch, .promo')) return;
+  Sfx.play('tap');
+}, true);
+document.addEventListener('change', e => { if (e.target.matches('.switch input')) Sfx.play(e.target.checked ? 'on' : 'off'); });
 /* ---------- Alterações não salvas ----------
    Uma tela com edição pendente registra leaveGuard = { dirty(), stays(rota), save(), discard(), title, text }.
    Ao sair dela com algo pendente, o app pergunta antes; ao fechar ou recarregar a aba, o navegador avisa. */
@@ -379,6 +392,7 @@ async function startJob(pgns, depth, side, bookId = null) {
   }
   job.running = false;
   job.done = true;
+  if (job.error) Sfx.play('error'); else if (!job.stopRequested && job.savedIds.length) Sfx.play('success');
   notify(true);
   const r = parseRoute();
   const watching = r.name === 'analisando' || (r.name === 'partida' && r.parts[1] === 'atual');
@@ -1109,6 +1123,7 @@ function viewPartida(app, route) {
     const anim = animFor(ui.shownFen, fen);
     if (anim && ui.dropped) anim.settle = true; // soltou arrastando: a peça já está no destino
     ui.dropped = false;
+    if (ui.shownFen && fkey(ui.shownFen) !== fkey(fen)) moveSound(fen, anim);
     ui.shownFen = fen;
     // O selo só "pula" quando muda; redesenhos por seleção ou arraste não repetem a animação
     const badgeKey = badge ? fkey(fen) + badge.sq + badge.cls : '';
@@ -1125,6 +1140,13 @@ function viewPartida(app, route) {
       held: ui.drag ? ui.drag.from : ui.returning, hover: dragging ? ui.hover : null,
     });
     if (anim) animateBoard($('#rv-board svg'), anim, rv.flip);
+  };
+  /* Som da mudança de posição: lance à frente (captura, roque, xeque, promoção, fim), lance voltando ou salto. */
+  const moveSound = (fen, anim) => {
+    const c = new Chess(fen);
+    if (!anim) return Sfx.play(c.in_checkmate() ? 'mate' : c.game_over() ? 'end' : 'move'); // salto de vários lances
+    if (anim.reverse) return Sfx.play('takeback');
+    Sfx.play(c.in_checkmate() ? 'mate' : c.game_over() ? 'end' : c.in_check() ? 'check' : anim.promo ? 'promote' : anim.rook ? 'castle' : anim.captured ? 'capture' : 'move');
   };
   /* Lance que leva de uma posição à outra (ou null). */
   const moveBetween = (fromFen, toFen) => {
@@ -1145,7 +1167,7 @@ function viewPartida(app, route) {
     if (!m) return null; // saltou vários lances: sem animação
     const rank = m.color === 'w' ? '1' : '8';
     return {
-      from: m.from, to: m.to, reverse,
+      from: m.from, to: m.to, reverse, promo: !!m.promotion,
       captured: m.captured ? { sq: m.flags.includes('e') ? m.to[0] + m.from[1] : m.to, piece: (m.color === 'w' ? 'b' : 'w') + m.captured.toUpperCase() } : null,
       rook: m.flags.includes('k') ? { from: 'h' + rank, to: 'f' + rank } : m.flags.includes('q') ? { from: 'a' + rank, to: 'd' + rank } : null,
     };
@@ -1542,7 +1564,7 @@ function viewPartida(app, route) {
       .map(m => ({ sq: m.to, capture: !!m.captured }));
     return true;
   };
-  const tryMove = (from, to) => { ui.sel = null; ui.targets = []; if (!doMove(from, to)) { ui.dropped = false; drawBoard(); } };
+  const tryMove = (from, to) => { ui.sel = null; ui.targets = []; if (!doMove(from, to)) { if (from !== to) Sfx.play('illegal'); ui.dropped = false; drawBoard(); } };
 
   /* Marcações: Shift = verde, Ctrl/⌘ = vermelho, Alt = azul; sem tecla, seta laranja e casa vermelha.
      Repetir a mesma marcação com a mesma cor apaga; com outra cor, troca a cor. */
@@ -1724,6 +1746,7 @@ function viewPartida(app, route) {
       if (d.moved) {
         const sq = cancel ? null : sqAt(e.clientX, e.clientY);
         if (sq && ui.targets.some(t => t.sq === sq)) { removeGhost(d); ui.dropped = true; return tryMove(d.from, sq); }
+        if (sq && sq !== d.from) Sfx.play('illegal'); // soltou numa casa onde a peça não pode ir
         return returnPiece(d); // soltou fora de um lance válido
       }
       // Foi só um clique: a peça volta para a casa e fica selecionada (ou sai da seleção se já estava)
@@ -2059,6 +2082,7 @@ function viewLivro(app, route, id) {
     if (!f || !sec) return;
     const isOpen = !sec.classList.contains('open');
     sec.classList.toggle('open', isOpen);
+    Sfx.play(isOpen ? 'open' : 'close');
     $('.fold-head', sec).setAttribute('aria-expanded', isOpen);
     if (!state.ui.q.trim()) { f.closed = !isOpen; saveBooks(); } // com busca, as pastas abrem só para mostrar o resultado
   };
@@ -2067,6 +2091,7 @@ function viewLivro(app, route, id) {
     const f = fid && folderById(fid);
     if (f) { f.ids.push(gid); f.closed = false; }
     saveBooks(); renderToc();
+    Sfx.play('drop');
     toast(f ? `Partida movida para "${f.name}"` : 'Partida tirada da pasta');
   };
   const askFolderName = async (title, value = '', confirm = 'Criar pasta') => {
@@ -2169,6 +2194,7 @@ function viewLivro(app, route, id) {
       if (s == null || s === (r.seal || '')) return;
       if (s) r.seal = s; else delete r.seal;
       saveGames(); renderToc();
+      if (s) Sfx.play('promote');
       toast(s ? `Selo: ${SEAL_NAME[s]}` : 'Selo tirado');
       return;
     }
@@ -2864,6 +2890,13 @@ function viewConfig(app) {
           <div class="field" style="flex:1"><label class="label" for="c-cc">Chess.com</label><input id="c-cc" class="input" data-k="chesscom" value="${esc(s.chesscom)}" placeholder="não conectado" autocomplete="off"></div>
         </div>
       </section>
+      <section class="card stack"><h2>Sons</h2>
+        <div class="seg" id="sound" role="group" aria-label="Sons">${[['all', 'Todos'], ['pieces', 'Só peças'], ['off', 'Desligados']].map(([v, l]) => `<button type="button" data-snd="${v}" aria-pressed="${s.sound === v}">${l}</button>`).join('')}</div>
+        <p class="small muted">Só cliques, sem notas: toque de madeira nos lances, com ritmo e força diferentes em captura, roque, xeque e mate. "Todos" inclui cliques suaves nos botões.</p>
+        <div class="field"><label class="label" for="c-vol">Volume <span class="muted" id="c-vol-n">${s.volume}%</span></label>
+          <div class="vol-row"><input type="range" id="c-vol" class="range" style="--p:${s.volume}%" data-k="volume" min="0" max="100" step="5" value="${s.volume}"${s.sound === 'off' ? ' disabled' : ''}>
+          <button type="button" class="btn btn-soft btn-sm" id="snd-test">Ouvir</button></div></div>
+      </section>
       <section class="card stack"><h2>Motor de análise</h2>
         <div class="field"><label class="label" for="c-depth">Profundidade padrão</label><select id="c-depth" class="select" data-k="depth">${DEPTHS.map(([v, l]) => `<option value="${v}"${v === +s.depth ? ' selected' : ''}>${l}</option>`).join('')}</select></div>
         <div class="opt"><div><b>Mostrar seta do melhor lance</b><span>Desenha no tabuleiro o lance sugerido pelo motor.</span></div><label class="switch"><input type="checkbox" data-k="arrow"${s.arrow ? ' checked' : ''} aria-label="Mostrar seta do melhor lance"><span></span></label></div>
@@ -2908,7 +2941,7 @@ function viewConfig(app) {
   for (const el of $$('[data-k]')) {
     el.addEventListener(el.tagName === 'INPUT' && el.type !== 'checkbox' ? 'input' : 'change', () => {
       const k = el.dataset.k;
-      s[k] = el.type === 'checkbox' ? el.checked : k === 'depth' ? +el.value : el.value;
+      s[k] = el.type === 'checkbox' ? el.checked : k === 'depth' || k === 'volume' ? +el.value : el.value;
       changed();
     });
   }
@@ -2922,7 +2955,15 @@ function viewConfig(app) {
   seg('#themes', 'data-theme', 'theme');
   seg('#appearance', 'data-a', 'appearance');
   seg('#orient', 'data-o', 'orientation');
-  const save = () => { if (!cfgDirty()) return; saveConfigDraft(); mark(); toast('Configurações salvas'); };
+  seg('#sound', 'data-snd', 'sound');
+  /* Prévia dos sons: amostra de lances com o volume e o modo do rascunho */
+  const demo = () => ['move', 'capture', 'castle', 'check', 'mate'].forEach((n, i) => setTimeout(() => Sfx.play(n, { prefs: { ...s, sound: s.sound === 'off' ? 'off' : 'all' } }), i * 480));
+  $('#sound').addEventListener('click', () => { $('#c-vol').disabled = s.sound === 'off'; $('#snd-test').disabled = s.sound === 'off'; if (s.sound !== 'off') Sfx.play('move', { prefs: s }); });
+  $('#c-vol').addEventListener('input', () => { $('#c-vol-n').textContent = s.volume + '%'; $('#c-vol').style.setProperty('--p', s.volume + '%'); });
+  $('#c-vol').addEventListener('change', () => Sfx.play('move', { prefs: s }));
+  $('#snd-test').addEventListener('click', demo);
+  $('#snd-test').disabled = s.sound === 'off';
+  const save = () => { if (!cfgDirty()) return; saveConfigDraft(); mark(); Sfx.play('success'); toast('Configurações salvas'); };
   $('#cfg-save').addEventListener('click', save);
   $('#cfg-discard').addEventListener('click', () => { discardConfigDraft(); render(); toast('Alterações descartadas'); });
   const onKey = e => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); save(); } };

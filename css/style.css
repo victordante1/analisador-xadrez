@@ -411,6 +411,17 @@ button { cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .switch input:checked + span { background: var(--tint); }
 .switch input:checked + span::after { transform: translateX(20px); }
 .switch input:focus-visible + span { outline: 3px solid rgba(46, 125, 74, .5); outline-offset: 2px; }
+/* Volume: trilho fino com a parte preenchida na cor de destaque e botão branco, como o slider do iOS */
+.vol-row { display: flex; align-items: center; gap: 12px; }
+.range { -webkit-appearance: none; appearance: none; flex: 1; min-width: 0; height: 28px; margin: 0; background: transparent; cursor: pointer; }
+.range::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: linear-gradient(90deg, var(--tint) var(--p, 50%), var(--fill-1) var(--p, 50%)); }
+.range::-moz-range-track { height: 4px; border-radius: 2px; background: var(--fill-1); }
+.range::-moz-range-progress { height: 4px; border-radius: 2px; background: var(--tint); }
+.range::-webkit-slider-thumb { -webkit-appearance: none; width: 24px; height: 24px; margin-top: -10px; border-radius: 50%; background: #fff; border: 0; box-shadow: 0 2px 7px rgba(0, 0, 0, .18), 0 0 0 .5px rgba(0, 0, 0, .06); }
+.range::-moz-range-thumb { width: 24px; height: 24px; border-radius: 50%; background: #fff; border: 0; box-shadow: 0 2px 7px rgba(0, 0, 0, .18), 0 0 0 .5px rgba(0, 0, 0, .06); }
+.range:focus-visible { outline: none; }
+.range:focus-visible::-webkit-slider-thumb { outline: 3px solid rgba(46, 125, 74, .5); outline-offset: 2px; }
+.range:disabled { opacity: .4; cursor: default; }
 
 /* ---------- Cartões (seções agrupadas) ---------- */
 .card { background: var(--bg-elevated); border-radius: var(--r-xl); padding: var(--sp-6); box-shadow: var(--shadow-1); }
