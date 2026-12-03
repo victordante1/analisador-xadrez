@@ -53,7 +53,19 @@ const ICON = {
   chevron: '<path d="M9 6l6 6-6 6"/>',
   seal: '<circle cx="12" cy="9.5" r="5.5"/><path d="M8.8 14.2 7.5 21l4.5-2.4 4.5 2.4-1.3-6.8"/>',
   pawn: '<circle cx="12" cy="6.5" r="3"/><path d="M9.5 10.5h5l1.2 5.5H8.3zM6.5 20.5h11l-1.2-4.5H7.7z"/>',
+  cpu: '<rect x="6" y="6" width="12" height="12" rx="2.5"/><rect x="9.5" y="9.5" width="5" height="5" rx="1"/><path d="M9.5 3v3M14.5 3v3M9.5 18v3M14.5 18v3M3 9.5h3M3 14.5h3M18 9.5h3M18 14.5h3"/>',
 };
+
+/* Jogar contra o computador: níveis de força. skill = Skill Level do Stockfish (0–20);
+   a busca para no que vier primeiro, depth ou movetime (ms). */
+const BOT_LEVELS = [
+  { id: 'iniciante', label: 'Iniciante', cfg: { skill: 0, depth: 1, movetime: 150 }, desc: 'Erra bastante. Bom para treinar finais e testar ideias.' },
+  { id: 'casual', label: 'Casual', cfg: { skill: 4, depth: 3, movetime: 300 }, desc: 'Joga lances razoáveis, mas deixa escapar táticas.' },
+  { id: 'medio', label: 'Médio', cfg: { skill: 8, depth: 6, movetime: 500 }, desc: 'Um adversário de clube: pune os erros simples.' },
+  { id: 'avancado', label: 'Avançado', cfg: { skill: 14, depth: 10, movetime: 900 }, desc: 'Forte, com poucas imprecisões.' },
+  { id: 'maximo', label: 'Máximo', cfg: { skill: 20, depth: 16, movetime: 1500 }, desc: 'O Stockfish com força total.' },
+];
+const botLevel = id => BOT_LEVELS.find(l => l.id === id) || BOT_LEVELS[2];
 const icon = (name, cls = 'icon') => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICON[name]}</svg>`;
 
 const DEPTHS = [[8, '8 · rápida'], [10, '10 · leve'], [12, '12 · padrão'], [14, '14 · mais precisa'], [16, '16 · forte'], [18, '18 · muito forte (lenta)'], [20, '20 · máxima (bem lenta)']];
@@ -909,7 +921,7 @@ function updateAnalisando() {
 /* Estado da revisão. rv.var = null (seguindo a partida) ou uma variante de lances testados:
    { base: lance da partida de onde saiu, nodes: [{ san, lan, from, to, color, fen, grade }], idx: posição atual (0 = base) }.
    rv.cache: avaliações conhecidas por posição (chave fkey), da partida e da análise ao vivo. */
-const rv = { id: null, ply: 0, flip: false, var: null, cache: new Map(), drafts: new Map() };
+const rv = { id: null, ply: 0, flip: false, var: null, game: null, cache: new Map(), drafts: new Map() };
 
 /* ---------- Comentários seus ----------
    rec.notes = { [lance]: texto } (comentário de cada lance) e rec.impressions = texto (impressões da partida).
@@ -980,6 +992,7 @@ function viewPartida(app, route) {
     rv.var = null;
     rv.cache = new Map();
     rv.drafts = new Map();
+    rv.game = null;
     const mineBlack = rec.side === 'b' || (isMe(g.headers.Black) && !isMe(g.headers.White));
     rv.flip = state.settings.orientation === 'mine' && mineBlack;
     if (posMode) rv.flip = pos.fen.split(' ')[1] === 'b'; // posição: do ponto de vista de quem joga
@@ -988,6 +1001,8 @@ function viewPartida(app, route) {
   rv.ply = Math.max(0, Math.min(nPos, rv.ply));
   // Lances testados só existem na aba Revisão; em Detalhes volta para o lance de onde a variante saiu.
   if (tab === 'detalhes' && rv.var) { rv.ply = rv.var.base; rv.var = null; }
+  if (!rv.var) rv.game = null;
+  if (rv.game) rv.game.thinking = false; // voltou para a página: um cálculo antigo foi cancelado ao sair
   // Avaliações conhecidas por posição (as da partida + as calculadas ao vivo)
   g.fens.forEach((f, i) => { if (ev[i] && !rv.cache.has(fkey(f))) rv.cache.set(fkey(f), ev[i]); });
   const h = g.headers;
@@ -1027,6 +1042,7 @@ function viewPartida(app, route) {
         <div class="tools">
           ${posMode ? '' : `<button class="tool" data-tool="tab" title="${tab === 'revisao' ? 'Ver detalhes' : 'Ver revisão'}" aria-label="Alternar aba">${icon('chart')}</button>`}
           <button class="tool" data-tool="flip" title="Girar tabuleiro" aria-label="Girar tabuleiro">${icon('flip')}</button>
+          ${tab === 'revisao' ? `<button class="tool" data-tool="bot" title="Continuar contra o computador" aria-label="Continuar contra o computador">${icon('cpu')}</button>` : ''}
           <button class="tool" data-tool="save-pos" title="Salvar a posição do tabuleiro" aria-label="Salvar a posição do tabuleiro">${icon('bookmark')}</button>
           ${live ? '' : `<button class="tool" data-tool="books" title="Livros desta ${posMode ? 'posição' : 'partida'}" aria-label="Livros desta ${posMode ? 'posição' : 'partida'}">${icon('book')}</button>`}
           ${posMode ? `<button class="tool" data-tool="fen" title="Copiar o FEN da posição do tabuleiro" aria-label="Copiar FEN">${icon('copy')}</button>`
@@ -1095,12 +1111,18 @@ function viewPartida(app, route) {
   };
 
   const strip = c => {
-    const name = nameOf(h, c), elo = c === 'w' ? h.WhiteElo : h.BlackElo;
+    // Contra o computador: você de um lado, o Stockfish (com o nível) do outro, sem relógio
+    const gm = rv.game, bot = gm && c !== gm.color;
+    const name = gm ? (bot ? 'Stockfish' : state.settings.username || 'Você') : nameOf(h, c);
+    const elo = gm ? (bot ? botLevel(gm.level).label : '') : c === 'w' ? h.WhiteElo : h.BlackElo;
     let clk = null;
-    for (let i = shownPly() - 1; i >= 0; i--) { const m = g.moves[i]; if (m.color === c && m.clk != null) { clk = m.clk; break; } }
-    if (clk == null && hasClock) { const tc = (h.TimeControl || '').match(/^(\d+)/); clk = tc ? +tc[1] : null; }
-    const initials = name.replace(/[^\p{L}\p{N}]/gu, '').slice(0, 2).toUpperCase() || (c === 'w' ? 'BR' : 'PR');
-    return `<div class="player"><span class="avatar">${esc(initials)}</span><span class="pname">${esc(name)}</span>${elo && elo !== '?' ? `<span class="pelo">(${esc(elo)})</span>` : ''}${isMe(name) || rec.side === c ? '<span class="tag t-you">você</span>' : ''}</div>
+    if (!gm) {
+      for (let i = shownPly() - 1; i >= 0; i--) { const m = g.moves[i]; if (m.color === c && m.clk != null) { clk = m.clk; break; } }
+      if (clk == null && hasClock) { const tc = (h.TimeControl || '').match(/^(\d+)/); clk = tc ? +tc[1] : null; }
+    }
+    const initials = bot ? 'SF' : name.replace(/[^\p{L}\p{N}]/gu, '').slice(0, 2).toUpperCase() || (c === 'w' ? 'BR' : 'PR');
+    const you = gm ? !bot : isMe(name) || rec.side === c;
+    return `<div class="player"><span class="avatar">${esc(initials)}</span><span class="pname">${esc(name)}</span>${elo && elo !== '?' ? `<span class="pelo">(${esc(elo)})</span>` : ''}${you ? '<span class="tag t-you">você</span>' : ''}</div>
       <span class="clock${clk == null ? ' no-clock' : ''}">${icon('clock')}${fmtClock(clk)}</span>`;
   };
 
@@ -1134,8 +1156,10 @@ function viewPartida(app, route) {
       squares: ui.marks.squares,
       arrows: rd && rd.to !== rd.from ? [...ui.marks.arrows, { from: rd.from, to: rd.to, color: rd.color || 'o', preview: true }] : ui.marks.arrows,
     };
+    // Contra o computador as dicas ficam escondidas: sem seta do melhor lance e sem a nota no tabuleiro
+    if (rv.game) badge = null;
     $('#rv-board').innerHTML = boardSVG(fen, {
-      flip: rv.flip, last, best: state.settings.arrow ? best : null, coords: state.settings.coords, badge, popBadge,
+      flip: rv.flip, last, best: state.settings.arrow && !rv.game ? best : null, coords: state.settings.coords, badge, popBadge,
       playable: canPlay, sel: ui.sel, targets: ui.targets, marks,
       held: ui.drag ? ui.drag.from : ui.returning, hover: dragging ? ui.hover : null,
     });
@@ -1196,7 +1220,8 @@ function viewPartida(app, route) {
       const gr = n.grade;
       moves += `${num ? `<em>${num}</em>` : ''}<button class="mv${v.idx === i + 1 ? ' on' : ''}" data-v="${i + 1}">${clsDot(gr)}${esc(n.san)}${gr && CLS_SYM[gr.cls] ? `<sup class="s-${gr.cls}">${CLS_SYM[gr.cls]}</sup>` : ''}</button>`;
     });
-    return `<div class="var-head"><span class="small muted">${posMode ? "Testando a partir da <b>posição salva</b>" : `Testando a partir de <b>${from}</b>`}</span><button class="btn btn-soft btn-sm" data-act="exit-var">${icon('back')} ${posMode ? 'Voltar à posição' : 'Voltar à partida'}</button></div>
+    const verb = rv.game ? 'Jogando contra o computador' : 'Testando';
+    return `<div class="var-head"><span class="small muted">${posMode ? `${verb} a partir da <b>posição salva</b>` : `${verb} a partir de <b>${from}</b>`}</span><button class="btn btn-soft btn-sm" data-act="exit-var">${icon('back')} ${posMode ? 'Voltar à posição' : 'Voltar à partida'}</button></div>
       <div class="var-moves">${moves || '<span class="small muted">Mova uma peça no tabuleiro.</span>'}</div>`;
   };
   const varVerdictHTML = () => {
@@ -1267,20 +1292,113 @@ function viewPartida(app, route) {
     const lan = from + to + (mv.promotion || '');
     const base = rv.var ? rv.var.base : rv.ply;
     const atGame = !rv.var || rv.var.idx === 0;
-    if (atGame && base < nPos && g.moves[base].lan === lan) { go(base + 1); return true; }
+    // Contra o computador o lance nunca "segue a partida": vira sempre um lance da partida nova
+    if (!rv.game && atGame && base < nPos && g.moves[base].lan === lan) { go(base + 1); return true; }
     if (!rv.var) rv.var = { base: rv.ply, nodes: [], idx: 0 };
     else {
       const next = rv.var.nodes[rv.var.idx];
       if (next && next.lan === lan) { varGo(rv.var.idx + 1); return true; }
       rv.var.nodes.length = rv.var.idx; // novo lance substitui o resto da variante
     }
-    const fen = c.fen();
-    if (c.in_checkmate()) rv.cache.set(fkey(fen), [c.turn() === 'w' ? -10000 : 10000, null, null]);
-    else if (c.game_over()) rv.cache.set(fkey(fen), [0, null, null]);
-    rv.var.nodes.push({ san: mv.san, lan, from, to, color: mv.color, fen });
+    pushNode(c, mv);
     rv.var.idx = rv.var.nodes.length;
     refresh();
     return true;
+  };
+  /* Acrescenta à variante o lance `mv` já jogado em `c` (fim de jogo já entra avaliado). */
+  const pushNode = (c, mv) => {
+    const fen = c.fen();
+    if (c.in_checkmate()) rv.cache.set(fkey(fen), [c.turn() === 'w' ? -10000 : 10000, null, null]);
+    else if (c.game_over()) rv.cache.set(fkey(fen), [0, null, null]);
+    rv.var.nodes.push({ san: mv.san, lan: mv.from + mv.to + (mv.promotion || ''), from: mv.from, to: mv.to, color: mv.color, fen });
+  };
+
+  /* ---------- Contra o computador ----------
+     rv.game = { color, level, start, thinking }: você joga `color` a partir da posição do tabuleiro, e o
+     Stockfish (o mesmo motor da análise ao vivo, com força limitada) responde. Os lances ficam numa variante;
+     ao encerrar, ela continua lá e volta a ser analisada e classificada como qualquer lance testado. */
+  let alive = true; // vira false ao sair da página (ver cleanup): uma resposta atrasada do motor é ignorada
+  const varEndFen = () => varFen(rv.var.nodes.length);
+  const gameResult = c => {
+    if (c.in_checkmate()) return c.turn() !== rv.game.color ? 'Xeque-mate. Você venceu!' : 'Xeque-mate. O computador venceu.';
+    if (c.in_stalemate()) return 'Afogamento: empate.';
+    if (c.insufficient_material()) return 'Empate: material insuficiente.';
+    return 'Empate pela regra dos 50 lances.';
+  };
+  const canUndo = () => rv.var.nodes.slice(rv.game.start).some(n => n.color === rv.game.color);
+  const gameCardHTML = () => {
+    const gm = rv.game, lv = botLevel(gm.level), end = new Chess(varEndFen()), over = end.game_over();
+    let status;
+    if (over) status = gameResult(end);
+    else if (gm.thinking) status = liveSF && liveSF.engine && liveSF.engine.kind ? 'O computador está pensando…' : engineLoadText();
+    else if (rv.var.idx < rv.var.nodes.length) status = 'Você está vendo um lance anterior. Jogar daqui desfaz os lances seguintes.';
+    else status = end.in_check() ? 'Sua vez. Você está em xeque.' : 'Sua vez.';
+    return `<div class="verdict-head"><span class="vbadge">${icon('cpu')}</span><h3>Contra o computador</h3></div>
+      <p class="desc">Você joga de ${gm.color === 'w' ? 'Brancas' : 'Pretas'} · nível ${esc(lv.label)}. A análise e as dicas voltam quando você encerrar.</p>
+      <p class="game-status${over ? ' over' : ''}${gm.thinking ? ' thinking' : ''}">${esc(status)}</p>
+      <div class="game-acts"><button type="button" class="btn btn-soft btn-sm" data-act="game-undo"${canUndo() ? '' : ' disabled'}>Desfazer lance</button><button type="button" class="btn btn-sm${over ? ' btn-primary' : ''}" data-act="game-end">Encerrar e analisar</button></div>`;
+  };
+  const paintGame = () => { if (rv.game && $('#rv-verdict')) $('#rv-verdict').innerHTML = gameCardHTML(); };
+  /* Vez do computador: pede o lance ao motor e só aplica se a posição ainda for a mesma (sem desfazer no meio). */
+  const engineMove = async fen => {
+    const gm = rv.game, len = rv.var.nodes.length, t0 = performance.now();
+    gm.thinking = true;
+    paintGame();
+    if (!liveSF) liveSF = new LiveAnalyzer({ lines: 3, maxDepth: 26 });
+    let uci = null;
+    try { uci = await liveSF.bestMove(fen, botLevel(gm.level).cfg); } catch (err) {
+      gm.thinking = false;
+      if (alive && rv.game === gm) { paintGame(); toast('Não foi possível carregar o Stockfish'); }
+      return;
+    }
+    const wait = 450 - (performance.now() - t0); // um respiro mínimo, para a resposta não parecer instantânea
+    if (wait > 0) await new Promise(r => setTimeout(r, wait));
+    if (!alive || rv.game !== gm) return; // saiu da página, ou a partida foi encerrada ou trocada
+    gm.thinking = false;
+    if (!uci || rv.var.nodes.length !== len || fkey(varEndFen()) !== fkey(fen)) { paintGame(); gameTick(); return; }
+    const c = new Chess(fen), mv = c.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] });
+    if (!mv) { paintGame(); return; }
+    pushNode(c, mv);
+    rv.var.idx = rv.var.nodes.length;
+    refresh();
+  };
+  const gameTick = () => {
+    const gm = rv.game;
+    if (!alive || !gm || gm.thinking || rv.var.idx < rv.var.nodes.length) return;
+    const c = new Chess(varEndFen());
+    if (!c.game_over() && c.turn() !== gm.color) engineMove(c.fen());
+  };
+  const startGame = async () => {
+    const fen = curFen(), c = new Chess(fen);
+    if (c.game_over()) { toast(c.in_checkmate() ? 'Essa posição já é xeque-mate.' : 'Essa posição já é empate.'); return; }
+    const r = await botModal({ turn: c.turn(), level: state.settings.botLevel });
+    if (!r) return;
+    state.settings.botLevel = r.level;
+    store.set('xa-settings', state.settings);
+    if (!rv.var) rv.var = { base: rv.ply, nodes: [], idx: 0 };
+    else rv.var.nodes.length = rv.var.idx; // continua da posição exibida; o resto da variante sai
+    rv.game = { color: r.color, level: r.level, start: rv.var.nodes.length, thinking: false };
+    rv.flip = r.color === 'b'; // a sua cor embaixo
+    if (liveSF) liveSF.stop();
+    refresh();
+  };
+  const gameUndo = () => {
+    const gm = rv.game;
+    if (!gm || !canUndo()) return;
+    if (gm.thinking && liveSF) liveSF.stop();
+    const n = rv.var.nodes;
+    // Tira o último lance; se a vez ficar com o computador, tira também o seu (volta para a sua vez)
+    n.pop();
+    if (n.length > gm.start && new Chess(varEndFen()).turn() !== gm.color) n.pop();
+    rv.var.idx = n.length;
+    refresh();
+  };
+  const endGame = () => {
+    if (!rv.game) return;
+    if (rv.game.thinking && liveSF) liveSF.stop();
+    rv.game = null;
+    refresh();
+    toast('Partida encerrada. Os lances seguem na variante para analisar.');
   };
   const askPromotion = color => new Promise(res => {
     const el = document.createElement('div');
@@ -1334,6 +1452,7 @@ function viewPartida(app, route) {
     raf = requestAnimationFrame(() => {
       raf = 0;
       paintLive();
+      if (rv.game) return; // contra o computador: sem avaliação nem seta
       const free = rv.var || !ev[rv.ply]; // sem avaliação guardada: segue o motor ao vivo
       if (free) setEvalbar(currentEval());
       if (free && !ui.drag && liveBest() !== ui.arrow) drawBoard();
@@ -1341,7 +1460,7 @@ function viewPartida(app, route) {
   };
   /* Uma avaliação nova pode completar a nota do lance testado. */
   const afterCache = () => {
-    if (!rv.var || rv.var.idx === 0) return;
+    if (!rv.var || rv.var.idx === 0 || rv.game) return;
     const had = !!rv.var.nodes[rv.var.idx - 1].grade;
     if (had || !gradeNode(rv.var.idx)) return;
     $('#rv-verdict').innerHTML = varVerdictHTML();
@@ -1349,7 +1468,7 @@ function viewPartida(app, route) {
     if (!ui.drag) drawBoard();
   };
   const startLive = () => {
-    if (!canPlay) return;
+    if (!canPlay || rv.game) return; // contra o computador o motor está jogando, não analisando
     const fen = curFen(), key = fkey(fen);
     ui.live = null; ui.liveKey = key; ui.liveDone = false;
     if (!liveOn() || new Chess(fen).game_over()) { if (liveSF) liveSF.stop(); paintLive(); return; }
@@ -1461,17 +1580,19 @@ function viewPartida(app, route) {
     drawBoard();
     $('#ps-top').innerHTML = strip(rv.flip ? 'w' : 'b');
     $('#ps-bot').innerHTML = strip(rv.flip ? 'b' : 'w');
-    setEvalbar(currentEval());
+    setEvalbar(rv.game ? null : currentEval());
     const ply = shownPly(), v = rv.var;
     const dis = v
       ? { first: false, prev: false, next: v.idx >= v.nodes.length, last: v.idx >= v.nodes.length }
       : { first: ply === 0, prev: ply === 0, next: ply === nPos, last: ply === nPos };
-    dis.prevKey = !keyPlies.some(k => k < ply);
-    dis.nextKey = !keyPlies.some(k => k > ply);
+    if (rv.game) { dis.first = dis.prev = v.idx === 0; } // contra o computador a navegação fica dentro da partida nova
+    dis.prevKey = !!rv.game || !keyPlies.some(k => k < ply);
+    dis.nextKey = !!rv.game || !keyPlies.some(k => k > ply);
     for (const [k, d] of Object.entries(dis)) { const b = $(`[data-go="${k}"]`); if (b) b.disabled = d; }
     if (tab === 'revisao') {
       $('#rv-cur').innerHTML = v ? varLineHTML() : posMode ? posCurHTML() : curMovesHTML(g, rows, ply);
-      $('#rv-verdict').innerHTML = v ? varVerdictHTML() : posMode ? posVerdictHTML() : verdictHTML(a, ply);
+      $('#rv-verdict').innerHTML = rv.game ? gameCardHTML() : v ? varVerdictHTML() : posMode ? posVerdictHTML() : verdictHTML(a, ply);
+      $('#rv-live').hidden = !!rv.game;
       for (const b of $$('#rv-hist .mv.on')) b.classList.remove('on');
       const cur = $(`#rv-hist .mv[data-i="${ply}"]`);
       if (cur) {
@@ -1482,20 +1603,28 @@ function viewPartida(app, route) {
       // Mudou de lance: o modo de edição fecha, mas o texto não salvo continua guardado como rascunho
       if (ui.notePly !== notePly()) { ui.notePly = notePly(); ui.noteEdit = false; paintNote(); }
       startLive();
+      gameTick();
     } else drawDetailsChart(a, ply);
   };
   /* go: navega na partida (sai da variante); varGo: navega dentro da variante. */
-  const go = p => { rv.var = null; rv.ply = Math.max(0, Math.min(nPos, p)); refresh(); };
+  const go = p => {
+    if (rv.game && rv.game.thinking && liveSF) liveSF.stop();
+    rv.var = null; rv.game = null; // sair da variante encerra a partida contra o computador
+    rv.ply = Math.max(0, Math.min(nPos, p));
+    refresh();
+  };
   const varGo = i => { rv.var.idx = Math.max(0, Math.min(rv.var.nodes.length, i)); refresh(); };
   const step = d => {
     if (!rv.var) return go(rv.ply + d);
-    if (d < 0 && rv.var.idx === 0) return go(rv.var.base);
+    if (d < 0 && rv.var.idx === 0) return rv.game ? undefined : go(rv.var.base);
     varGo(rv.var.idx + d);
   };
 
   const nextKey = () => keyPlies.find(k => k > shownPly()) ?? keyPlies[0];
   $('.review', app).addEventListener('click', e => {
     if (e.target.closest('[data-pos="edit"]')) { editPos(); return; }
+    if (e.target.closest('[data-act="game-undo"]')) { gameUndo(); return; }
+    if (e.target.closest('[data-act="game-end"]')) { endGame(); return; }
     const mv = e.target.closest('.mv[data-i]');
     if (mv) return go(+mv.dataset.i);
     const vm = e.target.closest('.mv[data-v]');
@@ -1506,7 +1635,7 @@ function viewPartida(app, route) {
     const c = e.target.closest('[data-go]');
     if (c) {
       const act = c.dataset.go, ply = shownPly();
-      if (act === 'first') go(0);
+      if (act === 'first') { if (rv.game) varGo(0); else go(0); }
       else if (act === 'prev') step(-1);
       else if (act === 'next') step(1);
       else if (act === 'last') { if (rv.var) varGo(rv.var.nodes.length); else go(nPos); }
@@ -1520,6 +1649,7 @@ function viewPartida(app, route) {
       const tool = t.dataset.tool;
       if (tool === 'tab') location.hash = `#/partida/${id}${tab === 'revisao' ? '/detalhes' : ''}`;
       else if (tool === 'flip') { rv.flip = !rv.flip; refresh(); }
+      else if (tool === 'bot') startGame();
       else if (tool === 'books') { if (posMode) pickBooksFor(pos.id, 'pos'); else pickBooksFor(rec.id); }
       else if (tool === 'save-pos') savePosFromBoard();
       else if (tool === 'fen') {
@@ -1556,7 +1686,8 @@ function viewPartida(app, route) {
   };
   const select = sq => {
     const c = new Chess(curFen()), p = sq && c.get(sq);
-    if (!p || p.color !== c.turn()) { ui.sel = null; ui.targets = []; return false; }
+    const gm = rv.game, blocked = gm && (p && p.color !== gm.color || gm.thinking); // contra o computador: só as suas peças, na sua vez
+    if (!p || p.color !== c.turn() || blocked) { ui.sel = null; ui.targets = []; return false; }
     ui.sel = sq;
     const seen = new Set();
     ui.targets = c.moves({ square: sq, verbose: true })
@@ -1763,8 +1894,8 @@ function viewPartida(app, route) {
     if (ui.drag) { if (e.key === 'Escape') cancelDrag(); return; } // segurando uma peça: só o Esc vale
     if (e.key === 'ArrowLeft') { e.preventDefault(); step(-1); }
     else if (e.key === 'ArrowRight') { e.preventDefault(); step(1); }
-    else if (e.key === 'Home') { e.preventDefault(); go(0); }
-    else if (e.key === 'End') { e.preventDefault(); go(nPos); }
+    else if (e.key === 'Home') { e.preventDefault(); if (rv.game) varGo(0); else go(0); }
+    else if (e.key === 'End') { e.preventDefault(); if (rv.game) varGo(rv.var.nodes.length); else go(nPos); }
     else if (e.key === 'Escape') { ui.sel = null; ui.targets = []; ui.marks = { squares: [], arrows: [] }; drawBoard(); }
   };
   document.addEventListener('keydown', onKey);
@@ -1785,15 +1916,48 @@ function viewPartida(app, route) {
     document.body.classList.remove('dragging');
     document.removeEventListener('contextmenu', onMenu, true);
     document.removeEventListener('mousedown', onMouseDown, true);
+    alive = false;
     if (liveSF) liveSF.stop();
   };
   if (tab === 'detalhes' && liveSF) liveSF.stop();
-  const offLoad = onEngineLoad(() => paintLive());
+  const offLoad = onEngineLoad(() => { paintLive(); if (rv.game && rv.game.thinking) paintGame(); });
   const prevCleanup = cleanup;
   cleanup = () => { prevCleanup(); offLoad(); };
   refresh();
   paintNotesCard();
   paintPosCard();
+}
+
+/* Janela de "Continuar contra o computador": a sua cor (padrão: quem joga na posição) e o nível.
+   Devolve { color, level } ou null. */
+function botModal({ turn = 'w', level } = {}) {
+  return new Promise(resolve => {
+    let color = turn, lv = botLevel(level).id;
+    const root = $('#modal-root');
+    root.innerHTML = `<div class="modal-backdrop"><div class="modal modal-form bot-modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+      <div class="modal-text"><h2 id="modal-title">Continuar contra o computador</h2><p>Jogue a partir da posição do tabuleiro contra o Stockfish. A análise e as dicas ficam escondidas até você encerrar.</p></div>
+      <div class="field"><span class="label">Você joga de</span>
+        <div class="seg" id="bot-color" role="group" aria-label="Sua cor">${[['w', 'Brancas'], ['b', 'Pretas']].map(([v, l]) => `<button type="button" data-c="${v}" aria-pressed="${v === color}">${l}${v === turn ? ' <span class="muted">· a vez</span>' : ''}</button>`).join('')}</div></div>
+      <div class="field"><span class="label">Nível</span>
+        <div class="seg bot-levels" id="bot-level" role="group" aria-label="Nível">${BOT_LEVELS.map(l => `<button type="button" data-l="${l.id}" aria-pressed="${l.id === lv}">${l.label}</button>`).join('')}</div>
+        <p class="small muted" id="bot-desc">${esc(botLevel(lv).desc)}</p></div>
+      <div class="actions"><button class="btn btn-primary" data-r="go">Começar</button><button class="btn" data-r="no">Cancelar</button></div>
+    </div></div>`;
+    const close = v => { root.innerHTML = ''; document.removeEventListener('keydown', onKey); resolve(v); };
+    const onKey = e => { if (e.key === 'Escape') close(null); };
+    document.addEventListener('keydown', onKey);
+    let downOut = false;
+    const back = $('.modal-backdrop', root);
+    back.addEventListener('pointerdown', e => { downOut = e.target === back; });
+    back.addEventListener('click', e => {
+      if (e.target === back) { if (downOut) close(null); return; }
+      const cb = e.target.closest('[data-c]'), lb = e.target.closest('[data-l]'), rb = e.target.closest('[data-r]');
+      if (cb) { color = cb.dataset.c; for (const b of $$('[data-c]', root)) b.setAttribute('aria-pressed', String(b === cb)); }
+      else if (lb) { lv = lb.dataset.l; for (const b of $$('[data-l]', root)) b.setAttribute('aria-pressed', String(b === lb)); $('#bot-desc').textContent = botLevel(lv).desc; }
+      else if (rb) close(rb.dataset.r === 'go' ? { color, level: lv } : null);
+    });
+    $('[data-r="go"]', root).focus();
+  });
 }
 
 const moveNum = (ply, color) => `${Math.ceil(ply / 2)}${color === 'w' ? '.' : '…'}`;

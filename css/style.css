@@ -1241,6 +1241,16 @@ body.dragging, body.dragging * { cursor: grabbing !important; }
 .seal-opt .seal .seal-ic { width: 28px; height: 28px; }
 .check-head { padding: 10px 12px 2px; font: var(--t-footnote) var(--font-body); font-weight: 600; color: var(--label-2); }
 
+/* Contra o computador: janela de início e card de estado */
+.bot-modal { width: min(400px, 100%); }
+.bot-modal .field { padding: 0 var(--sp-2); }
+.bot-modal .seg button { flex: 1; padding-left: 6px; padding-right: 6px; }
+.bot-levels button { font-size: 13px; }
+.game-status { font-weight: 600; }
+.game-status.thinking { color: var(--label-2); font-weight: 500; }
+.game-status.over { color: var(--tint-strong); }
+.game-acts { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+
 /* Formulários em janela (novo livro, escolher livros) */
 .modal-form { display: grid; gap: var(--sp-4); }
 .modal-form .modal-text { padding-bottom: 0; }

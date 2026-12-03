@@ -120,6 +120,19 @@ Na aba **Revisão** de uma partida, clique ou arraste qualquer peça para jogar 
 - Cada lance testado ganha a mesma nota da análise da partida (cor, símbolo e precisão), calculada na mesma profundidade da análise, para as notas serem comparáveis.
 - Setas ← → andam dentro da variante; Home/End, os lances-chave ou clicar num lance da partida voltam para ela.
 
+### Continuar contra o computador
+
+O botão com o chip, na barra de ferramentas da aba **Revisão** (ao lado de "Girar tabuleiro"), começa uma partida contra o Stockfish **a partir da posição do tabuleiro**: de um lance da partida, de um lance testado ou de uma posição salva.
+
+- Na janela você escolhe a sua cor (o padrão é quem tem a vez) e o nível: **Iniciante**, **Casual**, **Médio**, **Avançado** ou **Máximo**. O último nível usado fica salvo.
+- O tabuleiro gira para a sua cor ficar embaixo; em cima aparece "Stockfish (nível)", sem relógio.
+- Enquanto você joga, a análise fica escondida: sem seta do melhor lance, sem barra de avaliação, sem notas nos lances e sem o card do Stockfish ao vivo. Só dá para mover as suas peças, na sua vez.
+- O card **Contra o computador** mostra de quem é a vez, "O computador está pensando…" e o resultado (xeque-mate, afogamento, material insuficiente, 50 lances). **Desfazer lance** volta o seu último lance e a resposta do computador.
+- ← → andam pelos lances da partida nova. Jogar a partir de um lance anterior desfaz os seguintes.
+- **Encerrar e analisar** termina a partida. Os lances continuam na variante e voltam a ser analisados e classificados como qualquer lance testado. Clicar num lance da partida original ou em "Voltar à partida" também encerra.
+
+Por dentro: o computador usa o mesmo motor da análise ao vivo (`LiveAnalyzer.bestMove()` em `js/engine.js`), com o `Skill Level` do Stockfish e um limite de profundidade e de tempo por nível (`BOT_LEVELS` em `js/app.js`). A análise volta sempre com força total. O estado da partida fica em `rv.game`.
+
 ### Setas e casas marcadas (botão direito)
 
 - **Arrastar com o botão direito** de uma casa para outra desenha uma seta (em "L" no salto do cavalo). **Clicar com o botão direito** numa casa marca a casa.

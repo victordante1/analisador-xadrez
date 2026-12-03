@@ -189,6 +189,7 @@ class LiveAnalyzer {
     this.token = 0;
     this.searching = false;
     this.multipv = 1;
+    this.skill = 20; // Skill Level atual do motor (20 = força total; menos só ao jogar contra o computador)
     this.onIdle = null;
   }
 
@@ -241,8 +242,36 @@ class LiveAnalyzer {
       };
       const w = this.engine.worker;
       if (multipv !== this.multipv) { w.postMessage('setoption name MultiPV value ' + multipv); this.multipv = multipv; }
+      if (this.skill !== 20) { w.postMessage('setoption name Skill Level value 20'); this.skill = 20; } // análise sempre com força total
       w.postMessage('position fen ' + fen);
       w.postMessage('go depth ' + depth);
+    });
+  }
+
+  /* Jogar contra o computador: escolhe um lance para `fen` com força limitada.
+     skill = Skill Level do Stockfish (0–20); a busca para no que vier primeiro, depth ou movetime (ms).
+     Devolve o lance em UCI ('e2e4', 'e7e8q') ou null se foi cancelado (stop/terminate) ou não há lance. */
+  async bestMove(fen, { skill = 20, depth = 12, movetime = 1000 } = {}) {
+    const tok = ++this.token;
+    await this.start();
+    await this.halt();
+    if (tok !== this.token) return null;
+    return new Promise(resolve => {
+      this.searching = true;
+      this.engine.listener = l => {
+        if (!l.startsWith('bestmove')) return;
+        this.searching = false;
+        this.engine.listener = null;
+        const idle = this.onIdle; this.onIdle = null;
+        if (idle) idle();
+        const bm = l.split(' ')[1];
+        resolve(tok === this.token && bm && bm !== '(none)' ? bm : null);
+      };
+      const w = this.engine.worker;
+      if (this.multipv !== 1) { w.postMessage('setoption name MultiPV value 1'); this.multipv = 1; }
+      if (this.skill !== skill) { w.postMessage('setoption name Skill Level value ' + skill); this.skill = skill; }
+      w.postMessage('position fen ' + fen);
+      w.postMessage(`go depth ${depth} movetime ${movetime}`);
     });
   }
 
@@ -265,6 +294,6 @@ class LiveAnalyzer {
   terminate() {
     this.token++;
     if (this.engine) this.engine.terminate();
-    this.engine = null; this.ready = null; this.searching = false; this.onIdle = null; this.multipv = 1;
+    this.engine = null; this.ready = null; this.searching = false; this.onIdle = null; this.multipv = 1; this.skill = 20;
   }
 }
