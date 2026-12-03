@@ -9,6 +9,7 @@ Site para analisar partidas de xadrez direto no navegador, com o Stockfish. Feit
 - Comente os lances com as suas palavras e guarde as suas impressões da partida junto com a análise
 - Desenhe setas e marque casas com o botão direito
 - Livro de partidas, estatísticas, dark mode e light mode
+- Backup automático: cópia no banco do navegador e, no Chrome/Edge, num arquivo numa pasta do seu computador
 
 ## Como usar
 

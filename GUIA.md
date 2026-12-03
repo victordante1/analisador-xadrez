@@ -17,6 +17,7 @@ design-system.html referência visual dos tokens e componentes
 css/style.css     todo o visual; cores e fontes ficam nos tokens do :root
 js/data.js        peças (cburnett), tabela de aberturas e partida de exemplo
 js/online.js      busca de partidas no Lichess e no Chess.com (APIs públicas)
+js/backup.js      backup automático: banco do navegador (IndexedDB) e arquivo numa pasta
 js/analysis.js    leitura de PGN, classificação dos lances, precisão e fases
 js/engine.js      Stockfish num Web Worker: 19 completo → 19 Lite → 10 (o primeiro que carregar)
 js/board.js       desenho do tabuleiro e do gráfico de avaliação (SVG)
@@ -86,7 +87,13 @@ Por dentro: `LiveAnalyzer` em `js/engine.js` é um segundo Stockfish (separado d
 
 ## Onde os dados ficam
 
-Tudo no `localStorage` do navegador (`xa-games`, `xa-books` e `xa-settings`). Use **Configurações → Exportar base** para guardar uma cópia.
+Em três lugares, para o progresso não se perder (`js/backup.js`):
+
+1. **localStorage** do navegador (`xa-games`, `xa-books` e `xa-settings`): é de onde o app lê ao abrir.
+2. **Banco do navegador (IndexedDB)**: uma cópia completa (partidas, livros e configurações) feita sozinha a cada alteração. O site pede ao navegador armazenamento persistente para ele não apagar os dados sozinho. Ao abrir, se essa cópia for mais nova que o localStorage (dados limpos, armazenamento cheio, aba fechada no meio), ela é restaurada.
+3. **Arquivo numa pasta do seu computador** (Chrome e Edge): em **Configurações → Dados → Escolher pasta do backup**, o site passa a gravar `analisador-xadrez-backup.json` a cada alteração, mais uma cópia por dia (`analisador-xadrez-backup-AAAA-MM-DD.json`). Uma pasta sincronizada com o Google Drive ou o OneDrive leva a cópia para a nuvem. Se o navegador pedir permissão de novo numa próxima visita, aparece um aviso com o botão **Reativar**.
+
+Para recuperar tudo num navegador novo ou depois de limpar os dados: **Configurações → Importar base** com o arquivo de backup (traz partidas, livros e, se você ainda não tiver configurado seus nomes, as configurações).
 
 ## Design system
 

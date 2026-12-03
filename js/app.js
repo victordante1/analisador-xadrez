@@ -17,7 +17,13 @@ const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const store = {
   get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
-  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } },
+  set(k, v) {
+    let ok = true;
+    try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { ok = false; }
+    // Cada gravação também agenda a cópia de segurança (js/backup.js): banco do navegador + arquivo
+    if (typeof backupNoteWrite === 'function' && k.startsWith('xa-')) backupNoteWrite(k, ok);
+    return ok;
+  },
 };
 
 const ICON = {
@@ -183,7 +189,7 @@ async function onHashChange() {
 }
 window.addEventListener('beforeunload', e => { if (leaveGuard && leaveGuard.dirty()) { e.preventDefault(); e.returnValue = ''; } });
 function saveGames() {
-  if (!store.set('xa-games', state.games)) toast('Não foi possível salvar: o armazenamento do navegador está cheio.');
+  if (!store.set('xa-games', state.games)) toast(backup.db ? 'O armazenamento rápido do navegador encheu; a partida foi guardada no backup.' : 'Não foi possível salvar: o armazenamento do navegador está cheio.');
 }
 function saveGame(rec) {
   state.games = state.games.filter(g => g.id !== rec.id);
@@ -2130,6 +2136,8 @@ function viewConfig(app) {
       </section>
       <section class="card stack"><h2>Dados</h2>
         <p class="small muted">${state.games.length} partida${state.games.length === 1 ? '' : 's'} e ${state.books.length} livro${state.books.length === 1 ? '' : 's'} temático${state.books.length === 1 ? '' : 's'} salvos neste navegador${last ? ' · última análise em ' + new Date(last.createdAt).toLocaleDateString('pt-BR', { day: '2-digit', month: 'short', year: 'numeric' }) : ''}</p>
+        <div id="backup-panel"></div>
+        <hr class="divider">
         <div class="row"><button class="btn" id="export">Exportar base (JSON)</button><label class="btn" for="import">Importar base</label><input type="file" id="import" accept=".json,application/json" hidden></div>
         <div><button class="btn btn-danger" id="wipe"${state.games.length ? '' : ' disabled'}>Apagar todas as partidas</button></div>
       </section>
@@ -2168,7 +2176,8 @@ function viewConfig(app) {
   $('#cfg-discard').addEventListener('click', () => { discardConfigDraft(); render(); toast('Alterações descartadas'); });
   const onKey = e => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); save(); } };
   document.addEventListener('keydown', onKey);
-  cleanup = () => document.removeEventListener('keydown', onKey);
+  const unbindBackup = bindBackupPanel($('#backup-panel'));
+  cleanup = () => { document.removeEventListener('keydown', onKey); unbindBackup(); };
   leaveGuard = {
     dirty: cfgDirty, stays: r => r.name === 'config', save: saveConfigDraft, discard: discardConfigDraft,
     title: 'Sair sem salvar as configurações?', text: 'Você mudou algumas configurações e ainda não salvou. Se sair agora, essas mudanças serão perdidas.',
@@ -2196,7 +2205,14 @@ function viewConfig(app) {
         else { state.books.push({ id: b.id || 'b' + Date.now().toString(36) + nb, name: String(b.name).slice(0, 60), color: BOOK_COLORS.some(x => x[0] === b.color) ? b.color : 'verde', ids, createdAt: b.createdAt || Date.now() }); nb++; }
       }
       saveBooks();
-      toast(`${list.length} partida(s) importada(s)${nb ? ` e ${nb} livro(s)` : ''}`);
+      let cfg = false;
+      if (data && data.settings && typeof data.settings === 'object' && !myNames().length) {
+        Object.assign(state.settings, data.settings);
+        if (!BOARD_THEMES.some(t => t[0] === state.settings.theme)) state.settings.theme = 'normal';
+        state.ui.cfgDraft = null; state.ui.statsUser = null;
+        saveSettings(); cfg = true;
+      }
+      toast(`${list.length} partida(s) importada(s)${nb ? ` e ${nb} livro(s)` : ''}${cfg ? ' com as configurações' : ''}`);
       render();
     } catch (err) { toast('Arquivo inválido: use um JSON exportado por este app.'); }
   });
@@ -2220,4 +2236,11 @@ if (typeof Chess !== 'function') {
 } else {
   refreshSummaries();
   render();
+  backupInit().then(restored => {
+    if (!restored) return;
+    applyTheme();
+    refreshSummaries();
+    render();
+    toast('Seu progresso foi restaurado do backup do navegador');
+  });
 }
