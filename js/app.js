@@ -130,13 +130,17 @@ const state = {
 const ALL_BOOK = 'todas';
 const BOOK_COLORS = [['verde', 'Verde', '#2f6e40'], ['vinho', 'Vinho', '#7a2638'], ['marinho', 'Azul-marinho', '#26406b'], ['couro', 'Couro', '#7c4a24'], ['grafite', 'Grafite', '#34383a'], ['mostarda', 'Mostarda', '#9a7419']];
 const bookColor = c => (BOOK_COLORS.find(x => x[0] === c) || BOOK_COLORS[0])[2];
-state.books = store.get('xa-books', []).filter(b => b && b.id && b.name && Array.isArray(b.ids));
+state.books = store.get('xa-books', []).filter(b => b && b.id && typeof b.name === 'string' && Array.isArray(b.ids));
+/* O nome é opcional: sem nome, a capa fica só com a foto (ou a cor), como a capa de um livro de verdade.
+   Fora da capa (listas, títulos, avisos) aparece "Livro sem título". */
+const bookTitle = b => b.name || 'Livro sem título';
 const saveBooks = () => store.set('xa-books', state.books);
 const bookById = id => (id === ALL_BOOK ? { id: ALL_BOOK, name: 'Todas as partidas', color: 'verde', all: true, ids: [] } : state.books.find(b => b.id === id) || null);
 const bookGames = b => (b.all ? sortedGames() : sortedGames().filter(g => b.ids.includes(g.id)));
 const booksOf = gid => state.books.filter(b => b.ids.includes(gid));
-function newBook(name, color) {
-  const b = { id: 'b' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), name: name.trim().slice(0, 60), color, ids: [], createdAt: Date.now() };
+function newBook(name, color, cover) {
+  const b = { id: 'b' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), name: String(name || '').trim().slice(0, 60), color, ids: [], createdAt: Date.now() };
+  if (cover) b.cover = cover;
   state.books.push(b);
   saveBooks();
   return b;
@@ -506,7 +510,7 @@ function viewNova(app, route) {
       </div>
       <div class="field">
         <label class="label" for="book-target">Salvar no livro</label>
-        <select id="book-target" class="select"><option value="${ALL_BOOK}">Só em Todas as partidas</option>${state.books.map(b => `<option value="${esc(b.id)}"${u.bookTarget === b.id ? ' selected' : ''}>${esc(b.name)}</option>`).join('')}</select>
+        <select id="book-target" class="select"><option value="${ALL_BOOK}">Só em Todas as partidas</option>${state.books.map(b => `<option value="${esc(b.id)}"${u.bookTarget === b.id ? ' selected' : ''}>${esc(bookTitle(b))}</option>`).join('')}</select>
         <span class="help">Toda partida analisada entra em Todas as partidas; escolha um livro para guardá-la também nele.</span>
       </div>
       <div class="field">
@@ -1748,13 +1752,14 @@ function drawDetailsChart(a, ply) {
    #/partidas/<id>       livro aberto: folha de rosto à esquerda, índice de partidas à direita */
 const pad2 = n => String(n).padStart(2, '0');
 const plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
-/* Capa: um retângulo na cor do livro com a lombada sugerida à esquerda. tag = 'a' (estante) ou 'div' (dentro do livro). */
+/* Capa: um retângulo na cor do livro (ou a foto escolhida) com a lombada sugerida à esquerda.
+   tag = 'a' (estante) ou 'div' (dentro do livro). */
 function bookCoverHTML(b, tag = 'a') {
   const n = bookGames(b).length;
-  const attrs = tag === 'a' ? ` href="#/partidas/${esc(b.id)}" aria-label="${esc(b.name)}, ${plural(n, 'partida', 'partidas')}"` : ' aria-hidden="true"';
+  const attrs = tag === 'a' ? ` href="#/partidas/${esc(b.id)}" aria-label="${esc(bookTitle(b))}, ${plural(n, 'partida', 'partidas')}"` : ' aria-hidden="true"';
   return `<${tag} class="bk"${attrs} style="--bk:${bookColor(b.color)}">
-    <span class="bk-cover"><span class="bk-title">${esc(b.name)}</span>${icon('pawn', 'bk-icon')}</span>
-    ${tag === 'a' ? `<span class="bk-name">${esc(b.name)}</span><span class="bk-sub">${b.all ? 'Coleção completa · ' : ''}${plural(n, 'partida', 'partidas')}</span>` : ''}
+    <span class="bk-cover${b.cover ? ' has-photo' : ''}${b.name ? '' : ' no-title'}"${b.cover ? ` style="background-image:url('${b.cover}')"` : ''}>${b.name ? `<span class="bk-title">${esc(b.name)}</span>${icon('pawn', 'bk-icon')}` : ''}</span>
+    ${tag === 'a' ? `<span class="bk-name${b.name ? '' : ' untitled'}">${esc(bookTitle(b))}</span><span class="bk-sub">${b.all ? 'Coleção completa · ' : ''}${plural(n, 'partida', 'partidas')}</span>` : ''}
   </${tag}>`;
 }
 function viewPartidas(app, route) {
@@ -1765,13 +1770,13 @@ function viewPartidas(app, route) {
     <header class="page-head"><h1>Livros de partidas</h1><p class="lead">Toda partida analisada entra em Todas as partidas. Crie livros por tema (aberturas, finais, torneios…) para organizar as que quiser.</p></header>
     <div class="shelf">
       ${[all, ...state.books].map(b => `<div class="shelf-slot">${bookCoverHTML(b)}</div>`).join('')}
-      <div class="shelf-slot"><button type="button" class="bk bk-new" id="new-book"><span class="bk-cover">${icon('plus')}</span><span class="bk-name">Novo livro</span><span class="bk-sub">Nome e cor da capa</span></button></div>
+      <div class="shelf-slot"><button type="button" class="bk bk-new" id="new-book"><span class="bk-cover">${icon('plus')}</span><span class="bk-name">Novo livro</span><span class="bk-sub">Nome, cor e foto da capa</span></button></div>
     </div>`;
   $('#new-book').addEventListener('click', async () => {
     const r = await bookFormModal({ title: 'Novo livro', confirm: 'Criar livro' });
     if (!r) return;
-    const b = newBook(r.name, r.color);
-    toast(`Livro "${b.name}" criado`);
+    const b = newBook(r.name, r.color, r.cover);
+    toast(b.name ? `Livro "${b.name}" criado` : 'Livro criado');
     location.hash = '#/partidas/' + b.id;
   });
 }
@@ -1796,7 +1801,7 @@ function viewLivro(app, route, id) {
     <div class="open-book" style="--bk:${bookColor(b.color)}">
       <section class="ob-page ob-left">
         ${bookCoverHTML(b, 'div')}
-        <div class="ob-heading"><span class="ob-kicker">${b.all ? 'Coleção completa' : 'Livro de partidas'}</span><h1 class="ob-title">${esc(b.name)}</h1></div>
+        <div class="ob-heading"><span class="ob-kicker">${b.all ? 'Coleção completa' : 'Livro de partidas'}</span><h1 class="ob-title${b.name ? '' : ' untitled'}">${esc(bookTitle(b))}</h1></div>
         <dl class="ob-facts">
           ${fact('Partidas', pad2(n))}
           ${accs.length ? fact('Sua precisão média', fmt1(accs.reduce((x, y) => x + y, 0) / accs.length) + '%') : ''}
@@ -1835,7 +1840,7 @@ function viewLivro(app, route, id) {
         <div class="toc-main">
           <div class="toc-line"><span class="toc-players">${who(h.White)} × ${who(h.Black)}</span><span class="toc-res">${esc(h.Result || '*')}</span></div>
           <div class="toc-sub">${esc(r.opening)}${h.Date && !/\?/.test(h.Date) ? ' · ' + esc(fmtDate(h.Date)) : ''} · precisão ${fmt1(s.w && s.w.acc)} / ${fmt1(s.b && s.b.acc)} · ${esc(engineOf(r))}${r.depth ? ', prof. ' + r.depth : ''}${noted ? ' · <span class="toc-noted">com comentários</span>' : ''}</div>
-          ${b.all && others.length ? `<div class="toc-books">${others.map(x => `<span class="chip" style="--bk:${bookColor(x.color)}">${esc(x.name)}</span>`).join('')}</div>` : ''}
+          ${b.all && others.length ? `<div class="toc-books">${others.map(x => `<span class="chip" style="--bk:${bookColor(x.color)}">${esc(bookTitle(x))}</span>`).join('')}</div>` : ''}
         </div>
         <div class="toc-acts">
           <button type="button" class="btn btn-sm" data-books="${esc(r.id)}" title="Escolher os livros desta partida">${icon('book')} Livros</button>
@@ -1854,11 +1859,13 @@ function viewLivro(app, route, id) {
         try { await navigator.clipboard.writeText(json); toast('Base copiada para a área de transferência'); }
         catch (err) { downloadFile('livros-de-partidas.json', json, 'application/json'); toast('Base baixada como arquivo JSON'); }
       } else if (a === 'edit') {
-        const r = await bookFormModal({ title: 'Editar livro', name: b.name, color: b.color, confirm: 'Salvar' });
+        const r = await bookFormModal({ title: 'Editar livro', name: b.name, color: b.color, cover: b.cover || null, confirm: 'Salvar' });
         if (!r) return;
-        b.name = r.name.trim().slice(0, 60); b.color = r.color; saveBooks(); render(); toast('Livro atualizado');
+        b.name = r.name.trim().slice(0, 60); b.color = r.color;
+        if (r.cover) b.cover = r.cover; else delete b.cover;
+        saveBooks(); render(); toast('Livro atualizado');
       } else if (a === 'del-book') {
-        const ok = await confirmModal({ title: `Excluir o livro "${b.name}"?`, text: `O livro some da estante. As ${plural(n, 'partida continua salva', 'partidas continuam salvas')} em Todas as partidas.`, confirm: 'Excluir livro' });
+        const ok = await confirmModal({ title: b.name ? `Excluir o livro "${b.name}"?` : 'Excluir este livro?', text: `O livro some da estante. As ${plural(n, 'partida continua salva', 'partidas continuam salvas')} em Todas as partidas.`, confirm: 'Excluir livro' });
         if (!ok) return;
         state.books = state.books.filter(x => x.id !== b.id); saveBooks();
         toast('Livro excluído');
@@ -1867,7 +1874,7 @@ function viewLivro(app, route, id) {
         const all = sortedGames();
         if (!all.length) { toast('Analise uma partida primeiro'); return; }
         const ids = await checklistModal({
-          title: `Partidas em "${b.name}"`, text: 'Marque as partidas que devem estar neste livro.', confirm: 'Salvar',
+          title: b.name ? `Partidas em "${b.name}"` : 'Partidas neste livro', text: 'Marque as partidas que devem estar neste livro.', confirm: 'Salvar',
           items: all.map(r => ({ id: r.id, label: `${r.headers.White || 'Brancas'} × ${r.headers.Black || 'Pretas'}`, sub: `${r.headers.Result || '*'} · ${r.opening}${r.headers.Date && !/\?/.test(r.headers.Date) ? ' · ' + fmtDate(r.headers.Date) : ''}`, checked: b.ids.includes(r.id) })),
         });
         if (!ids) return;
@@ -1878,7 +1885,7 @@ function viewLivro(app, route, id) {
     const bk = e.target.closest('[data-books]');
     if (bk) { e.stopPropagation(); if (await pickBooksFor(bk.dataset.books)) render(); return; }
     const rm = e.target.closest('[data-rm]');
-    if (rm) { e.stopPropagation(); b.ids = b.ids.filter(x => x !== rm.dataset.rm); saveBooks(); render(); toast(`Partida tirada de "${b.name}"`); return; }
+    if (rm) { e.stopPropagation(); b.ids = b.ids.filter(x => x !== rm.dataset.rm); saveBooks(); render(); toast(b.name ? `Partida tirada de "${b.name}"` : 'Partida tirada do livro'); return; }
     const del = e.target.closest('[data-del]');
     if (del) {
       e.stopPropagation();
@@ -1905,7 +1912,7 @@ async function pickBooksFor(gid) {
   if (!r) return false;
   const res = await checklistModal({
     title: 'Livros desta partida', text: 'Ela sempre fica em Todas as partidas. Marque os livros temáticos onde ela também deve estar.', confirm: 'Salvar', allowNew: true,
-    items: state.books.map(b => ({ id: b.id, label: b.name, color: bookColor(b.color), checked: b.ids.includes(gid) })),
+    items: state.books.map(b => ({ id: b.id, label: bookTitle(b), color: bookColor(b.color), checked: b.ids.includes(gid) })),
   });
   if (!res) return false;
   for (const b of state.books) {
@@ -1919,27 +1926,134 @@ async function pickBooksFor(gid) {
   return true;
 }
 
-/* Nome e cor de capa de um livro. Devolve { name, color } ou null. */
-function bookFormModal({ title, name = '', color = 'verde', confirm = 'Salvar' }) {
+/* ---------- Foto da capa ----------
+   A foto escolhida é recortada em 3:4 (o formato da capa), reduzida para 480×640 e guardada
+   como JPEG dentro do próprio livro (book.cover, data URL de ~50 KB). Assim entra no backup
+   e na base exportada sem nada a mais. Antes de salvar dá para arrastar a foto para ajustar o recorte. */
+const COVER_W = 480, COVER_H = 640, COVER_MAX_FILE = 25 * 1024 * 1024;
+function loadImageFile(file) {
+  return new Promise((resolve, reject) => {
+    if (!file || !/^image\//.test(file.type)) return reject(new Error('tipo'));
+    if (file.size > COVER_MAX_FILE) return reject(new Error('grande'));
+    const url = URL.createObjectURL(file), img = new Image();
+    img.onload = () => resolve(img); // o link fica vivo enquanto a prévia usa a foto; quem chama libera
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('ilegivel')); };
+    img.src = url;
+  });
+}
+/* Recorte "cover": a foto cobre a capa inteira; px/py (0–100) dizem qual parte aparece, como background-position */
+function renderCover(img, px = 50, py = 50) {
+  const c = document.createElement('canvas');
+  c.width = COVER_W; c.height = COVER_H;
+  const iw = img.naturalWidth, ih = img.naturalHeight;
+  const s = Math.max(COVER_W / iw, COVER_H / ih), w = iw * s, h = ih * s;
+  const ctx = c.getContext('2d');
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(img, (COVER_W - w) * px / 100, (COVER_H - h) * py / 100, w, h);
+  return c.toDataURL('image/jpeg', 0.82);
+}
+const isCoverData = v => typeof v === 'string' && /^data:image\/(jpeg|png|webp);base64,/.test(v) && v.length < 1.5e6;
+
+/* Nome, cor e foto da capa de um livro. Devolve { name, color, cover } ou null (cover: data URL ou null). */
+function bookFormModal({ title, name = '', color = 'verde', cover = null, confirm = 'Salvar' }) {
   return new Promise(resolve => {
     const root = $('#modal-root');
     root.innerHTML = `<div class="modal-backdrop"><form class="modal modal-form" role="dialog" aria-modal="true" aria-labelledby="modal-title">
       <div class="modal-text"><h2 id="modal-title">${esc(title)}</h2></div>
-      <div class="field"><label class="label" for="bk-name">Nome do livro</label><input id="bk-name" class="input" maxlength="60" required placeholder="ex.: Siciliana, Finais de torre, Torneio de março" value="${esc(name)}"></div>
+      <div class="field"><label class="label" for="bk-name">Nome do livro <span class="faint">(opcional)</span></label><input id="bk-name" class="input" maxlength="60" placeholder="ex.: Siciliana, Finais de torre, Torneio de março" value="${esc(name)}"></div>
       <div class="field"><span class="label">Cor da capa</span><div class="swatches" role="radiogroup">${BOOK_COLORS.map(([v, l, c]) => `<button type="button" role="radio" class="swatch-btn" data-c="${v}" aria-checked="${v === color}" title="${l}" aria-label="${l}" style="--bk:${c}"></button>`).join('')}</div></div>
+      <div class="field"><span class="label">Foto da capa</span>
+        <div class="cover-pick">
+          <div class="cover-preview" id="cv-prev" style="--bk:${bookColor(color)}" title="Arraste a foto para ajustar o recorte"><span class="bk-title" id="cv-title"></span><span class="cover-hint" id="cv-hint">Arraste para ajustar</span></div>
+          <div class="cover-side">
+            <p class="small muted" id="cv-msg">Opcional. Escolha uma foto do seu computador ou arraste uma para a capa ao lado.</p>
+            <div class="row">
+              <label class="btn btn-sm btn-soft" for="cv-file" id="cv-pick">Escolher foto</label>
+              <button type="button" class="btn btn-sm" id="cv-del">Tirar foto</button>
+            </div>
+            <input type="file" id="cv-file" accept="image/*" hidden>
+          </div>
+        </div>
+      </div>
       <div class="actions"><button type="submit" class="btn btn-primary">${esc(confirm)}</button><button type="button" class="btn" data-r="0">Cancelar</button></div>
     </form></div>`;
     let col = color;
-    const close = v => { root.innerHTML = ''; document.removeEventListener('keydown', onKey); resolve(v); };
+    // Foto: img = foto nova (ainda não recortada), cur = capa atual (data URL), px/py = posição do recorte
+    let img = null, cur = cover, px = 50, py = 50;
+    const prev = $('#cv-prev'), msg = $('#cv-msg');
+    const paint = () => {
+      const src = img ? img.src : cur;
+      prev.classList.toggle('has-photo', !!src);
+      prev.classList.toggle('pannable', !!img);
+      prev.style.backgroundImage = src ? `url("${src}")` : '';
+      prev.style.backgroundPosition = img ? `${px}% ${py}%` : '';
+      prev.style.setProperty('--bk', bookColor(col));
+      const nm = $('#bk-name').value.trim();
+      $('#cv-title').textContent = nm;
+      $('#cv-title').hidden = !nm;
+      prev.classList.toggle('no-title', !nm);
+      $('#cv-del').hidden = !src;
+      $('#cv-pick').textContent = src ? 'Trocar foto' : 'Escolher foto';
+    };
+    const drop = () => { if (img) URL.revokeObjectURL(img.src); };
+    const useFile = async file => {
+      try {
+        const next = await loadImageFile(file);
+        drop();
+        img = next;
+        px = 50; py = 50;
+        msg.textContent = 'Arraste a foto na capa para escolher a parte que aparece.';
+        msg.classList.remove('err');
+      } catch (err) {
+        msg.textContent = err.message === 'grande' ? 'Essa foto é grande demais (máximo 25 MB).' : 'Não consegui abrir essa imagem. Use JPG, PNG ou WebP.';
+        msg.classList.add('err');
+      }
+      paint();
+    };
+    $('#cv-file').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) useFile(f); });
+    $('#cv-del').addEventListener('click', () => { drop(); img = null; cur = null; msg.textContent = 'Sem foto: a capa fica só com a cor.'; msg.classList.remove('err'); paint(); });
+    $('#bk-name').addEventListener('input', paint);
+    // Soltar uma foto em cima da capa
+    prev.addEventListener('dragover', e => { e.preventDefault(); prev.classList.add('over'); });
+    prev.addEventListener('dragleave', () => prev.classList.remove('over'));
+    prev.addEventListener('drop', e => { e.preventDefault(); prev.classList.remove('over'); const f = e.dataTransfer.files[0]; if (f) useFile(f); });
+    // Arrastar para ajustar o recorte (só a foto nova; a já salva fica como está)
+    let drag = null;
+    prev.addEventListener('pointerdown', e => {
+      if (!img) return;
+      const r = prev.getBoundingClientRect(), s = Math.max(r.width / img.naturalWidth, r.height / img.naturalHeight);
+      drag = { x: e.clientX, y: e.clientY, px, py, sx: img.naturalWidth * s - r.width, sy: img.naturalHeight * s - r.height };
+      try { prev.setPointerCapture(e.pointerId); } catch (err) { /* ponteiro já solto */ }
+      e.preventDefault();
+    });
+    prev.addEventListener('pointermove', e => {
+      if (!drag) return;
+      // Arrastar para a direita mostra mais da esquerda: a posição anda ao contrário do cursor
+      if (drag.sx > 0.5) px = Math.min(100, Math.max(0, drag.px - (e.clientX - drag.x) / drag.sx * 100));
+      if (drag.sy > 0.5) py = Math.min(100, Math.max(0, drag.py - (e.clientY - drag.y) / drag.sy * 100));
+      prev.style.backgroundPosition = `${px}% ${py}%`;
+    });
+    const endDrag = () => { drag = null; };
+    prev.addEventListener('pointerup', endDrag);
+    prev.addEventListener('pointercancel', endDrag);
+
+    const close = v => { drop(); root.innerHTML = ''; document.removeEventListener('keydown', onKey); resolve(v); };
     const onKey = e => { if (e.key === 'Escape') close(null); };
     document.addEventListener('keydown', onKey);
     const form = $('form', root);
-    form.addEventListener('submit', e => { e.preventDefault(); const nm = $('#bk-name').value.trim(); if (nm) close({ name: nm, color: col }); });
+    form.addEventListener('submit', e => {
+      e.preventDefault();
+      const nm = $('#bk-name').value.trim(); // pode ficar vazio: capa sem título
+      let out = cur;
+      if (img) { try { out = renderCover(img, px, py); } catch (err) { out = cur; } }
+      close({ name: nm, color: col, cover: out || null });
+    });
     $('.modal-backdrop', root).addEventListener('click', e => {
       if (e.target.classList.contains('modal-backdrop') || e.target.closest('[data-r="0"]')) return close(null);
       const sw = e.target.closest('[data-c]');
-      if (sw) { col = sw.dataset.c; for (const x of $$('[data-c]', root)) x.setAttribute('aria-checked', String(x === sw)); }
+      if (sw) { col = sw.dataset.c; for (const x of $$('[data-c]', root)) x.setAttribute('aria-checked', String(x === sw)); paint(); }
     });
+    paint();
     $('#bk-name').focus();
   });
 }
@@ -2198,11 +2312,11 @@ function viewConfig(app) {
       // Livros: junta com os que já existem (mesmo id ou mesmo nome)
       let nb = 0;
       for (const b of (data && Array.isArray(data.books) ? data.books : [])) {
-        if (!b || !b.name || !Array.isArray(b.ids)) continue;
+        if (!b || typeof b.name !== 'string' || !Array.isArray(b.ids)) continue;
         const ids = b.ids.filter(id => state.games.some(g => g.id === id));
-        const cur = state.books.find(x => x.id === b.id) || state.books.find(x => x.name.toLowerCase() === String(b.name).toLowerCase());
-        if (cur) cur.ids = [...new Set([...cur.ids, ...ids])];
-        else { state.books.push({ id: b.id || 'b' + Date.now().toString(36) + nb, name: String(b.name).slice(0, 60), color: BOOK_COLORS.some(x => x[0] === b.color) ? b.color : 'verde', ids, createdAt: b.createdAt || Date.now() }); nb++; }
+        const cur = state.books.find(x => x.id === b.id) || (b.name ? state.books.find(x => x.name.toLowerCase() === String(b.name).toLowerCase()) : null);
+        if (cur) { cur.ids = [...new Set([...cur.ids, ...ids])]; if (!cur.cover && isCoverData(b.cover)) cur.cover = b.cover; }
+        else { state.books.push({ id: b.id || 'b' + Date.now().toString(36) + nb, name: String(b.name).slice(0, 60), color: BOOK_COLORS.some(x => x[0] === b.color) ? b.color : 'verde', ids, createdAt: b.createdAt || Date.now(), ...(isCoverData(b.cover) ? { cover: b.cover } : {}) }); nb++; }
       }
       saveBooks();
       let cfg = false;

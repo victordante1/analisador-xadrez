@@ -42,11 +42,12 @@ O site sempre tenta o **Stockfish 19 completo** (rede neural grande, ~95 MB, vem
 
 ## Livros de partidas
 
-- `#/partidas` é a **estante**: o livro **Todas as partidas** (sempre lá, com tudo o que foi analisado) e os livros temáticos que você criar em **Novo livro** (nome + cor da capa).
+- `#/partidas` é a **estante**: o livro **Todas as partidas** (sempre lá, com tudo o que foi analisado) e os livros temáticos que você criar em **Novo livro** (nome, cor e, se quiser, uma foto na capa).
 - `#/partidas/<id>` abre o livro: folha de rosto à esquerda (número de partidas, sua precisão média, ações) e o **Índice** à direita, com busca.
 - Para pôr uma partida num livro: botão **Livros** no índice ou na barra da partida (dá para criar um livro novo ali mesmo), **Adicionar partidas** dentro do livro, ou escolher o livro em **Nova análise → Salvar no livro**.
 - **Tirar do livro** só tira daquele livro; **Excluir** (em Todas as partidas) apaga a partida e a tira de todos os livros. Excluir um livro não apaga as partidas.
-- Os livros ficam em `xa-books` (`[{ id, name, color, ids }]`). A base exportada agora é `{ games, books }`; bases antigas (só a lista de partidas) continuam sendo importadas.
+- **Foto da capa:** em Novo livro ou **Renomear ou trocar capa**, escolha uma foto do computador (ou arraste uma para a capa) e arraste a foto na prévia para escolher a parte que aparece. Ela é recortada em 3:4, reduzida para 480×640 e guardada como JPEG dentro do próprio livro (`cover`), então entra no backup e na base exportada. **Tirar foto** volta para a capa só com a cor. O nome é opcional: sem nome, a capa fica só com a foto (ou a cor), como a capa de um livro de verdade; fora da capa ele aparece como “Livro sem título”.
+- Os livros ficam em `xa-books` (`[{ id, name, color, ids, cover? }]`). A base exportada agora é `{ games, books }`; bases antigas (só a lista de partidas) continuam sendo importadas.
 - Ao abrir uma partida ela começa sempre no primeiro lance; trocar entre Revisão e Detalhes mantém o lance.
 
 ## Seus comentários

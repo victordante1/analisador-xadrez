@@ -207,7 +207,7 @@ async function backupInit() {
     const fromSnap = snap.games.filter(r => r && r.id && r.pgn && Array.isArray(r.evals));
     const ids = new Set(fromSnap.map(r => r.id));
     state.games = fromSnap.concat(state.games.filter(r => !ids.has(r.id)));
-    state.books = (snap.books || []).filter(b => b && b.id && b.name && Array.isArray(b.ids));
+    state.books = (snap.books || []).filter(b => b && b.id && typeof b.name === 'string' && Array.isArray(b.ids));
     if (snap.settings) state.settings = { ...state.settings, ...snap.settings };
     backup.savedAt = snap.savedAt;
     restored = true;

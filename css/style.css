@@ -1026,6 +1026,15 @@ body.dragging, body.dragging * { cursor: grabbing !important; }
   box-shadow: 0 1px 2px rgba(0, 0, 0, .12), 0 8px 20px -6px rgba(0, 0, 0, .25);
   transition: transform var(--dur) var(--ease), box-shadow var(--dur) var(--ease);
 }
+/* Capa com foto: a foto cobre a capa; um degradê escuro em cima e embaixo deixa o título legível */
+.bk-cover.has-photo, .cover-preview.has-photo { background-color: var(--bk); background-size: cover; background-position: center; background-repeat: no-repeat; }
+.bk-cover.has-photo::after, .cover-preview.has-photo::after {
+  content: ''; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(180deg, rgba(0, 0, 0, .58), rgba(0, 0, 0, .12) 42%, rgba(0, 0, 0, 0) 62%, rgba(0, 0, 0, .38));
+}
+.bk-cover.has-photo > *, .cover-preview.has-photo > * { position: relative; z-index: 1; }
+.bk-cover.has-photo.no-title::after, .cover-preview.has-photo.no-title::after { content: none; } /* sem título: a foto aparece inteira, sem o degradê */
+.has-photo .bk-title { text-shadow: 0 1px 3px rgba(0, 0, 0, .45); }
 .bk-cover::before { /* lombada: só uma faixa um pouco mais escura e um fio de luz */
   content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
   background: rgba(0, 0, 0, .14); box-shadow: 1px 0 0 rgba(255, 255, 255, .16);
@@ -1037,6 +1046,7 @@ body.dragging, body.dragging * { cursor: grabbing !important; }
 .bk-icon { justify-self: end; width: 22px; height: 22px; fill: none; stroke: rgba(255, 255, 255, .7); stroke-width: 1.6; }
 .bk-name { font: var(--t-subhead) var(--font-body); font-weight: 600; color: var(--label); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bk-sub { font: var(--t-footnote) var(--font-body); color: var(--label-2); }
+.bk-name.untitled, .ob-title.untitled { color: var(--label-3); font-style: italic; }
 .bk-new .bk-cover { place-content: center; justify-items: center; padding: var(--sp-4); background: var(--fill-3); box-shadow: none; color: var(--tint); }
 .bk-new .bk-cover::before { content: none; }
 .bk-new .bk-cover .icon { width: 30px; height: 30px; }
@@ -1102,6 +1112,22 @@ body.dragging, body.dragging * { cursor: grabbing !important; }
 .modal-form { display: grid; gap: var(--sp-4); }
 .modal-form .modal-text { padding-bottom: 0; }
 .swatches { display: flex; flex-wrap: wrap; gap: 12px; padding-left: var(--sp-4); }
+/* Escolha da foto da capa (no formulário do livro) */
+.cover-pick { display: flex; align-items: center; gap: var(--sp-4); padding-left: var(--sp-4); }
+.cover-preview {
+  position: relative; flex: none; display: grid; align-content: space-between; width: 112px; aspect-ratio: 3 / 4; overflow: hidden;
+  padding: 10px 10px 10px 16px; border-radius: 4px 9px 9px 4px; background: linear-gradient(180deg, rgba(255, 255, 255, .14), rgba(255, 255, 255, 0) 55%), var(--bk);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, .12), 0 6px 14px -6px rgba(0, 0, 0, .3); touch-action: none; user-select: none;
+}
+.cover-preview::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 6px; z-index: 2; background: rgba(0, 0, 0, .14); box-shadow: 1px 0 0 rgba(255, 255, 255, .16); }
+.cover-preview .bk-title { font-size: 13px; line-height: 16px; -webkit-line-clamp: 3; }
+.cover-preview.pannable { cursor: grab; }
+.cover-preview.pannable:active { cursor: grabbing; }
+.cover-preview.over { outline: 3px dashed var(--tint); outline-offset: 3px; }
+.cover-hint { display: none; justify-self: center; padding: 2px 8px; border-radius: var(--r-pill); background: rgba(0, 0, 0, .5); color: #fff; font: 600 10px/14px var(--font-body); white-space: nowrap; }
+.cover-preview.pannable .cover-hint { display: block; }
+.cover-side { display: grid; gap: var(--sp-2); min-width: 0; }
+.cover-side .err { color: var(--destructive); }
 .swatch-btn { width: 30px; height: 30px; border: 0; border-radius: 50%; cursor: pointer; background: var(--bk); transition: transform var(--dur-fast); }
 .swatch-btn[aria-checked="true"] { box-shadow: 0 0 0 2px var(--bg-elevated), 0 0 0 4px var(--bk); }
 .checklist { display: grid; gap: 2px; max-height: 320px; overflow: auto; margin: 0 -8px; }
