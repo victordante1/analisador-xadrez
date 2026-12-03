@@ -27,12 +27,12 @@ js/app.js         roteador, telas e a fila de análise
 
 | Rota | Tela |
 |---|---|
-| `#/` | Início |
+| `#/` | Início: só o tabuleiro repassando a última partida analisada (clique abre a análise) |
 | `#/nova` | Nova análise: buscar partidas de qualquer jogador no Lichess ou no Chess.com (filtro por ritmo, várias de uma vez), colar PGN ou enviar arquivo |
 | `#/analisando` | Progresso da análise |
 | `#/partida/:id` | Revisão lance a lance (`/detalhes` = gráfico e resumo) |
 | `#/partidas` | Livro de partidas |
-| `#/estatisticas` | Estatísticas |
+| `#/estatisticas` | Estatísticas: contam só as partidas jogadas com os seus nomes (usuário principal, Lichess e Chess.com) |
 | `#/config` | Configurações |
 
 ## Motor

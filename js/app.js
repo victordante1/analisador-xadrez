@@ -215,7 +215,11 @@ const headerSubset = h => {
   return o;
 };
 const nameOf = (h, c) => (c === 'w' ? h.White : h.Black) || (c === 'w' ? 'Brancas' : 'Pretas');
-const isMe = name => !!state.settings.username && String(name || '').toLowerCase() === state.settings.username.toLowerCase();
+/* Seus nomes: o usuário principal e os do Lichess e do Chess.com (Configurações).
+   Partidas de outras pessoas (por exemplo, buscadas pelo nome de outro jogador) não contam como suas. */
+const myNames = () => [...new Set([state.settings.username, state.settings.lichess, state.settings.chesscom]
+  .map(n => String(n || '').trim().toLowerCase()).filter(Boolean))];
+const isMe = name => myNames().includes(String(name || '').trim().toLowerCase());
 
 /* ---------- Fila de análise ---------- */
 let engine = null;
@@ -383,27 +387,17 @@ $('.navbar').addEventListener('click', e => {
 });
 
 /* ---------- Início ---------- */
-function gameCard(r) {
-  const h = r.headers || {}, s = r.summary || {};
-  return `<a class="game-card" href="#/partida/${esc(r.id)}">
-    <b>${esc(h.White || 'Brancas')} × ${esc(h.Black || 'Pretas')}</b>
-    <span class="small muted">${esc(h.Result || '*')} · ${esc(r.opening)}</span>
-    <span class="small faint">Precisão ${fmt1(s.w && s.w.acc)} / ${fmt1(s.b && s.b.acc)} · ${esc(engineOf(r))}</span>
-  </a>`;
-}
 function viewHome(app) {
-  const recent = sortedGames().slice(0, 3);
-  const last = recent[0], a = last ? getAnalysis(last) : null;
+  const last = sortedGames()[0], a = last ? getAnalysis(last) : null;
   const replay = a && a.g.moves.length ? { rec: last, a } : null;
   app.innerHTML = `<section class="home">
-    <div class="home-title"><h1>Analisador de Partidas</h1><p>Cole uma partida, deixe o Stockfish trabalhar e veja onde a vantagem mudou de lado.</p></div>
+    <h1 class="sr-only">Analisador de Partidas</h1>
     ${replay ? `<a class="home-board replay" id="home-board" href="#/partida/${esc(last.id)}" aria-label="Abrir a análise da última partida">${boardSVG(new Chess().fen(), { coords: state.settings.coords })}</a>`
       : `<div class="home-board">${boardSVG(new Chess().fen(), { coords: state.settings.coords })}</div>`}
     <div class="row" style="justify-content:center">
       <a class="btn btn-primary btn-lg btn-display" href="#/nova">Nova análise</a>
       <a class="btn btn-soft btn-lg" href="#/analisando" id="home-job" hidden></a>
     </div>
-    ${recent.length ? `<div class="recent"><div class="between"><h3>Últimas partidas</h3><a class="small" href="#/partidas/${ALL_BOOK}">Ver todas</a></div><div class="recent-list">${recent.map(gameCard).join('')}</div></div>` : ''}
   </section>`;
   updateHomeJob();
   if (replay) startReplay(replay);
@@ -1785,7 +1779,7 @@ function viewLivro(app, route, id) {
   if (route.params.has('q')) state.ui.q = route.params.get('q');
   const games = bookGames(b), n = games.length;
   const accs = games.flatMap(r => {
-    const s = r.summary || {}, mine = isMe(r.headers.White) ? ['w'] : isMe(r.headers.Black) ? ['b'] : r.side === 'w' || r.side === 'b' ? [r.side] : [];
+    const s = r.summary || {}, mine = isMe(r.headers.White) ? ['w'] : isMe(r.headers.Black) ? ['b'] : !myNames().length && (r.side === 'w' || r.side === 'b') ? [r.side] : [];
     return mine.map(c => s[c] && s[c].acc).filter(v => v != null);
   });
   const last = games[0];
@@ -1983,29 +1977,33 @@ function scoreFor(result, side) {
   if (result === '1/2-1/2') return 0.5;
   return null;
 }
-function collectEntries(user) {
-  const u = (user || '').trim().toLowerCase(), out = [];
+/* "victordante, victordante1" -> ['victordante', 'victordante1'] */
+const parseNames = text => [...new Set(String(text || '').split(',').map(n => n.trim().toLowerCase()).filter(Boolean))];
+/* Só entram os lados jogados com esses nomes: partidas analisadas de outras pessoas ficam de fora. */
+function collectEntries(names) {
+  const out = [];
+  if (!names.length) return out;
   for (const rec of state.games) {
     if (!rec.summary) continue;
     const h = rec.headers || {};
-    let sides;
-    if (u) sides = ['w', 'b'].filter(c => String((c === 'w' ? h.White : h.Black) || '').toLowerCase() === u);
-    else sides = rec.side === 'w' || rec.side === 'b' ? [rec.side] : ['w', 'b'];
-    for (const c of sides) out.push({ rec, side: c, s: rec.summary[c], score: scoreFor(h.Result, c) });
+    for (const c of ['w', 'b']) {
+      if (!names.includes(String((c === 'w' ? h.White : h.Black) || '').trim().toLowerCase())) continue;
+      out.push({ rec, side: c, s: rec.summary[c], score: scoreFor(h.Result, c) });
+    }
   }
   return out;
 }
 function viewEstatisticas(app) {
-  if (state.ui.statsUser == null) state.ui.statsUser = state.settings.username;
+  if (state.ui.statsUser == null) state.ui.statsUser = myNames().join(', ');
   app.innerHTML = `
     <header class="page-head"><h1>Estatísticas</h1><p class="lead">Conheça os números das suas partidas e encontre oportunidades para evoluir.</p></header>
     <div class="filter-row">
-      <label class="label" for="me">Seu usuário</label>
-      <input id="me" class="input" placeholder="ex.: victordante" value="${esc(state.ui.statsUser)}" autocomplete="off">
+      <label class="label" for="me">Seus usuários</label>
+      <input id="me" class="input" placeholder="ex.: victordante, victordante1" value="${esc(state.ui.statsUser)}" autocomplete="off">
       <button class="btn btn-soft" id="apply">Aplicar filtro</button>
       <span class="scope" id="scope"></span>
     </div>
-    <p class="help" style="margin-top:8px">Em branco, usa o lado escolhido em cada análise (ou os dois lados).</p>
+    <p class="help" style="margin-top:8px">Contam só as partidas jogadas com esses nomes; partidas analisadas de outras pessoas ficam de fora. Por padrão, os seus usuários das <a href="#/config">Configurações</a> (principal, Lichess e Chess.com). Separe vários nomes com vírgula.</p>
     <div id="stats"></div>
     <div class="calc-notes"><b>Como os indicadores são calculados</b>
       <span>Precisão calculada pela fórmula de chance de vitória do Lichess, em versão simplificada. Imprecisão, erro e erro grave = perda de 5, 10 e 15 pontos de chance de vitória.</span>
@@ -2017,12 +2015,14 @@ function viewEstatisticas(app) {
   renderStats();
 }
 function renderStats() {
-  const user = state.ui.statsUser, E = collectEntries(user);
+  const user = state.ui.statsUser, names = parseNames(user), E = collectEntries(names);
   const games = new Set(E.map(x => x.rec.id));
-  $('#scope').textContent = `${user ? 'Usuário ' + user : 'Base completa'}  /  ${games.size} partida${games.size === 1 ? '' : 's'}`;
+  $('#scope').textContent = names.length ? `${names.length > 1 ? 'Usuários' : 'Usuário'} ${names.join(', ')}  /  ${games.size} partida${games.size === 1 ? '' : 's'}` : '';
   const box = $('#stats');
   if (!E.length) {
-    box.innerHTML = `<div class="empty" style="margin-top:28px"><h3>${state.games.length ? 'Nenhuma partida encontrada para esse usuário' : 'Ainda não há partidas analisadas'}</h3><p>${state.games.length ? 'Confira se o nome está igual ao do PGN.' : 'Os indicadores aparecem depois da primeira análise.'}</p><a class="btn btn-primary btn-display" href="#/nova">Nova análise</a></div>`;
+    box.innerHTML = !names.length
+      ? `<div class="empty" style="margin-top:28px"><h3>Diga quem é você</h3><p>Coloque seus usuários acima ou nas Configurações. Assim só as suas partidas entram nas estatísticas.</p><a class="btn btn-primary btn-display" href="#/config">Abrir Configurações</a></div>`
+      : `<div class="empty" style="margin-top:28px"><h3>${state.games.length ? 'Nenhuma partida sua encontrada' : 'Ainda não há partidas analisadas'}</h3><p>${state.games.length ? 'Confira se o nome está igual ao do PGN (o do Lichess ou do Chess.com).' : 'Os indicadores aparecem depois da primeira análise.'}</p><a class="btn btn-primary btn-display" href="#/nova">Nova análise</a></div>`;
     return;
   }
   const avg = f => mean(E.map(f).filter(v => v != null));
@@ -2082,7 +2082,7 @@ function saveConfigDraft() {
   if (!d) return;
   const s = state.settings, c = cfgClean(d);
   if (c.depth !== s.depth) state.ui.depth = c.depth;
-  if (c.username !== s.username) state.ui.statsUser = null;
+  if (c.username !== s.username || c.lichess !== s.lichess || c.chesscom !== s.chesscom) state.ui.statsUser = null;
   if (c.orientation !== s.orientation) rv.id = null;
   Object.assign(s, c);
   saveSettings();

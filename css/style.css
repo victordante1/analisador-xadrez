@@ -474,9 +474,7 @@ button { cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .evalbar.flip.neg small { top: auto; bottom: 6px; color: var(--green-900); }
 
 /* ---------- Início ---------- */
-.home { display: grid; justify-items: center; gap: var(--sp-8); padding-top: var(--sp-6); }
-.home-title { text-align: center; }
-.home-title p { margin-top: var(--sp-2); color: var(--label-2); font: var(--t-body) var(--font-body); letter-spacing: var(--ls-body); }
+.home { display: grid; justify-items: center; align-content: center; gap: var(--sp-8); min-height: calc(100vh - var(--navbar-space) - var(--sp-12)); padding-top: var(--sp-6); }
 .home-board { width: min(400px, 100%); padding: var(--sp-3); background: var(--bg-elevated); border-radius: var(--r-xl); box-shadow: var(--shadow-2); }
 .home-board .board { box-shadow: none; }
 /* Recapitulação da última partida: só o tabuleiro passando os lances; clicar abre a análise */
@@ -484,8 +482,6 @@ button { cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .home-board.replay:hover { transform: translateY(-3px); box-shadow: var(--shadow-2), 0 16px 32px -12px rgba(0, 0, 0, .3); }
 .home-board.replay:active { transform: scale(.985); }
 .home-board.replay:focus-visible { outline: 3px solid var(--tint); outline-offset: 3px; }
-.recent { width: min(760px, 100%); display: grid; gap: var(--sp-3); margin-top: var(--sp-3); }
-.recent-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: var(--sp-3); }
 .game-card {
   display: grid; gap: var(--sp-1); padding: var(--sp-4); border-radius: var(--r-lg);
   background: var(--bg-elevated); color: inherit; text-decoration: none; box-shadow: var(--shadow-1);
