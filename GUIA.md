@@ -32,7 +32,8 @@ js/app.js         roteador, telas e a fila de análise
 | `#/nova` | Nova análise: buscar partidas de qualquer jogador no Lichess ou no Chess.com (filtro por ritmo, várias de uma vez), colar PGN ou enviar arquivo |
 | `#/analisando` | Progresso da análise |
 | `#/partida/:id` | Revisão lance a lance (`/detalhes` = gráfico e resumo) |
-| `#/partidas` | Livro de partidas |
+| `#/partidas` | Livros (partidas e posições) |
+| `#/posicao/:id` | Uma posição salva no tabuleiro de análise, com o Stockfish ao vivo |
 | `#/estatisticas` | Estatísticas: contam só as partidas jogadas com os seus nomes (usuário principal, Lichess e Chess.com) |
 | `#/config` | Configurações |
 
@@ -40,14 +41,27 @@ js/app.js         roteador, telas e a fila de análise
 
 O site sempre tenta o **Stockfish 19 completo** (rede neural grande, ~95 MB, vem do unpkg). Na primeira vez a tela mostra o download; depois o navegador guarda o arquivo (no servidor local ele fica no Cache Storage). Se ele não carregar, o site usa o Stockfish 19 Lite e, por último, o Stockfish 10. Cada partida guarda qual motor a analisou (`rec.engine`), e isso aparece na Revisão, nos Detalhes e no livro. Partidas analisadas antes disso aparecem como Stockfish 10.
 
-## Livros de partidas
+## Livros
 
-- `#/partidas` é a **estante**: o livro **Todas as partidas** (sempre lá, com tudo o que foi analisado) e os livros temáticos que você criar em **Novo livro** (nome, cor e, se quiser, uma foto na capa).
-- `#/partidas/<id>` abre o livro: folha de rosto à esquerda (número de partidas, sua precisão média, ações) e o **Índice** à direita, com busca.
-- Para pôr uma partida num livro: botão **Livros** no índice ou na barra da partida (dá para criar um livro novo ali mesmo), **Adicionar partidas** dentro do livro, ou escolher o livro em **Nova análise → Salvar no livro**.
-- **Tirar do livro** só tira daquele livro; **Excluir** (em Todas as partidas) apaga a partida e a tira de todos os livros. Excluir um livro não apaga as partidas.
+- `#/partidas` é a **estante**: o livro **Coleção completa** (sempre lá, com todas as partidas analisadas e todas as posições salvas) e os livros temáticos que você criar em **Novo livro** (nome, cor e, se quiser, uma foto na capa).
+- `#/partidas/<id>` abre o livro: folha de rosto à esquerda (número de partidas e de posições, sua precisão média, ações) e o **Índice** à direita, com busca. Com os dois tipos no livro, o índice mostra as partidas e, embaixo, as posições (miniatura do tabuleiro, título e comentário).
+- Para pôr uma partida num livro: botão **Livros** no índice ou na barra da partida (dá para criar um livro novo ali mesmo), **Escolher partidas e posições** dentro do livro, ou escolher o livro em **Nova análise → Salvar no livro**.
+- **Tirar do livro** só tira daquele livro; **Excluir** (na Coleção completa) apaga a partida ou a posição e a tira de todos os livros. Excluir um livro não apaga nada do que está nele.
 - **Foto da capa:** em Novo livro ou **Renomear ou trocar capa**, escolha uma foto do computador (ou arraste uma para a capa) e arraste a foto na prévia para escolher a parte que aparece. Ela é recortada em 3:4, reduzida para 480×640 e guardada como JPEG dentro do próprio livro (`cover`), então entra no backup e na base exportada. **Tirar foto** volta para a capa só com a cor. O nome é opcional: sem nome, a capa fica só com a foto (ou a cor), como a capa de um livro de verdade; fora da capa ele aparece como “Livro sem título”.
-- Os livros ficam em `xa-books` (`[{ id, name, color, ids, cover? }]`). A base exportada agora é `{ games, books }`; bases antigas (só a lista de partidas) continuam sendo importadas.
+- Os livros ficam em `xa-books` (`[{ id, name, color, ids, pos, cover? }]`: `ids` são as partidas e `pos` as posições). A base exportada agora é `{ games, books, positions }`; bases antigas (só a lista de partidas, ou sem posições) continuam sendo importadas.
+
+### Posições
+
+- **Salvar posição** (ícone de marcador na barra do tabuleiro): guarda a posição que está no tabuleiro, da partida ou de um lance que você testou, com título e comentário opcionais e os livros onde ela entra. Ela lembra de onde veio (a partida e o lance) e o link leva de volta para lá.
+- **Adicionar posição** (dentro de um livro) abre o **editor de tabuleiro** (`boardEditor` em `js/app.js`), que começa na posição inicial:
+  - arraste as peças da paleta (pretas em cima, brancas embaixo) para o tabuleiro, ou de uma casa para outra; soltar fora do tabuleiro tira a peça;
+  - ou clique numa peça da paleta e depois nas casas (clicar na mesma peça tira; clicar de novo na paleta para de pôr); **Apagar** tira com um clique, e o botão direito também;
+  - só existe um rei de cada cor: pôr outro rei move o que já estava;
+  - **Vez de jogar**, **Roques ainda possíveis** (só aparecem quando o rei e a torre estão nas casas de origem), **Posição inicial**, **Limpar** (ficam só os reis) e **Girar**.
+- O campo **FEN** embaixo acompanha o editor, e colar um FEN ali (do Lichess, do Chess.com…) monta o tabuleiro. Dá para colar só a parte das peças. O site confere a posição (reis, peões na última fileira, xeque impossível) antes de salvar.
+- Abrir uma posição (`#/posicao/<id>`) usa o mesmo tabuleiro da Revisão: o Stockfish ao vivo, a seta do melhor lance e os lances testados, avaliados como numa partida. O tabuleiro abre do lado de quem joga. Ali dá para editar o título e o comentário, copiar o FEN e escolher os livros.
+- A mesma posição não é salva duas vezes: salvar de novo só abre os livros dela.
+- Ficam em `xa-positions` (`[{ id, fen, title, note, createdAt, src? }]`). Apagar a partida de onde a posição saiu não apaga a posição; só o link some.
 - Ao abrir uma partida ela começa sempre no primeiro lance; trocar entre Revisão e Detalhes mantém o lance.
 
 ## Seus comentários
@@ -90,7 +104,7 @@ Por dentro: `LiveAnalyzer` em `js/engine.js` é um segundo Stockfish (separado d
 
 Em três lugares, para o progresso não se perder (`js/backup.js`):
 
-1. **localStorage** do navegador (`xa-games`, `xa-books` e `xa-settings`): é de onde o app lê ao abrir.
+1. **localStorage** do navegador (`xa-games`, `xa-books`, `xa-positions` e `xa-settings`): é de onde o app lê ao abrir.
 2. **Banco do navegador (IndexedDB)**: uma cópia completa (partidas, livros e configurações) feita sozinha a cada alteração. O site pede ao navegador armazenamento persistente para ele não apagar os dados sozinho. Ao abrir, se essa cópia for mais nova que o localStorage (dados limpos, armazenamento cheio, aba fechada no meio), ela é restaurada.
 3. **Arquivo numa pasta do seu computador** (Chrome e Edge): em **Configurações → Dados → Escolher pasta do backup**, o site passa a gravar `analisador-xadrez-backup.json` a cada alteração, mais uma cópia por dia (`analisador-xadrez-backup-AAAA-MM-DD.json`). Uma pasta sincronizada com o Google Drive ou o OneDrive leva a cópia para a nuvem. Se o navegador pedir permissão de novo numa próxima visita, aparece um aviso com o botão **Reativar**.
 

@@ -5,7 +5,8 @@
      #/nova             Nova análise (importar PGN)
      #/analisando       Progresso da análise
      #/partida/:id      Revisão da partida   (#/partida/:id/detalhes = aba Detalhes)
-     #/partidas         Livro de partidas
+     #/partidas         Livros (partidas e posições)
+     #/posicao/<id>     Uma posição salva
      #/estatisticas     Estatísticas
      #/config           Configurações
    ========================================================= */
@@ -47,6 +48,7 @@ const ICON = {
   review: '<path d="M12 3l7 3v6c0 4-3 7-7 9-4-2-7-5-7-9V6z"/><path d="m9 12 2 2 4-4"/>',
   book: '<path d="M5 5.5A2.5 2.5 0 0 1 7.5 3H19v15H7.5A2.5 2.5 0 0 0 5 20.5z"/><path d="M5 20.5A2.5 2.5 0 0 1 7.5 18H19v3H7.5"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
+  bookmark: '<path d="M6.5 3.5h11v17l-5.5-4-5.5 4z"/>',
   pawn: '<circle cx="12" cy="6.5" r="3"/><path d="M9.5 10.5h5l1.2 5.5H8.3zM6.5 20.5h11l-1.2-4.5H7.7z"/>',
 };
 const icon = (name, cls = 'icon') => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICON[name]}</svg>`;
@@ -125,8 +127,8 @@ const state = {
   ui: { novaTab: 'buscar', pgnText: '', depth: null, side: 'both', q: '', statsUser: null, cfgDraft: null },
 };
 /* ---------- Livros ----------
-   state.books = [{ id, name, color, ids: [ids das partidas], createdAt }] em 'xa-books'.
-   "Todas as partidas" é um livro virtual (id 'todas') com todas as partidas salvas. */
+   state.books = [{ id, name, color, ids: [ids das partidas], pos: [ids das posições], createdAt, cover? }] em 'xa-books'.
+   "Coleção completa" é um livro virtual (id 'todas') com todas as partidas e posições salvas. */
 const ALL_BOOK = 'todas';
 const BOOK_COLORS = [['verde', 'Verde', '#2f6e40'], ['vinho', 'Vinho', '#7a2638'], ['marinho', 'Azul-marinho', '#26406b'], ['couro', 'Couro', '#7c4a24'], ['grafite', 'Grafite', '#34383a'], ['mostarda', 'Mostarda', '#9a7419']];
 const bookColor = c => (BOOK_COLORS.find(x => x[0] === c) || BOOK_COLORS[0])[2];
@@ -134,12 +136,66 @@ state.books = store.get('xa-books', []).filter(b => b && b.id && typeof b.name =
 /* O nome é opcional: sem nome, a capa fica só com a foto (ou a cor), como a capa de um livro de verdade.
    Fora da capa (listas, títulos, avisos) aparece "Livro sem título". */
 const bookTitle = b => b.name || 'Livro sem título';
+for (const b of state.books) if (!Array.isArray(b.pos)) b.pos = []; // livros de antes das posições
 const saveBooks = () => store.set('xa-books', state.books);
-const bookById = id => (id === ALL_BOOK ? { id: ALL_BOOK, name: 'Todas as partidas', color: 'verde', all: true, ids: [] } : state.books.find(b => b.id === id) || null);
+const bookById = id => (id === ALL_BOOK ? { id: ALL_BOOK, name: 'Coleção completa', color: 'verde', all: true, ids: [], pos: [] } : state.books.find(b => b.id === id) || null);
 const bookGames = b => (b.all ? sortedGames() : sortedGames().filter(g => b.ids.includes(g.id)));
 const booksOf = gid => state.books.filter(b => b.ids.includes(gid));
+const bookPositions = b => (b.all ? sortedPositions() : sortedPositions().filter(p => b.pos.includes(p.id)));
+const booksOfPos = pid => state.books.filter(b => b.pos.includes(pid));
+/* "3 partidas · 2 posições" (só o que houver) */
+function bookCount(b) {
+  const n = bookGames(b).length, p = bookPositions(b).length;
+  if (!n && !p) return 'Em branco';
+  return [n ? plural(n, 'partida', 'partidas') : '', p ? plural(p, 'posição', 'posições') : ''].filter(Boolean).join(' · ');
+}
+
+/* ---------- Posições ----------
+   state.positions = [{ id, fen, title, note, createdAt, src? }] em 'xa-positions'.
+   src diz de onde a posição saiu: { gid, ply, game: 'Brancas × Pretas', after: '23. Cf3', var } (gid só de partidas salvas).
+   Entram pelo botão "Salvar posição" do tabuleiro de análise ou colando um FEN ("Adicionar posição"). */
+state.positions = store.get('xa-positions', []).filter(p => p && p.id && typeof p.fen === 'string');
+const savePositions = () => store.set('xa-positions', state.positions);
+const sortedPositions = () => [...state.positions].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+const posTitle = p => p.title || (p.src && p.src.game) || 'Posição sem título';
+const posTurn = fen => (fen.split(' ')[1] === 'b' ? 'Vez das pretas' : 'Vez das brancas');
+/* Confere um FEN colado. Aceita só as peças (completa a vez, roques e contadores).
+   Devolve { fen } (normalizado) ou { error } com o motivo em português. */
+function fenCheck(raw) {
+  let f = String(raw || '').trim().replace(/\s+/g, ' ');
+  if (!f) return { error: 'Cole o FEN da posição.' };
+  const n = f.split(' ').length;
+  if (n === 1) f += ' w - - 0 1';
+  else if (n === 2) f += ' - - 0 1';
+  else if (n === 3) f += ' - 0 1';
+  else if (n === 4) f += ' 0 1';
+  else if (n === 5) f += ' 1';
+  if (!new Chess().validate_fen(f).valid) return { error: 'FEN inválido. Confira as peças, a vez de jogar e os roques.' };
+  const rows = f.split(' ')[0].split('/');
+  const count = c => (rows.join('').match(new RegExp(c, 'g')) || []).length;
+  if (count('K') !== 1 || count('k') !== 1) return { error: 'A posição precisa ter exatamente um rei de cada cor.' };
+  if (/[pP]/.test(rows[0] + rows[7])) return { error: 'Há um peão na primeira ou na última fileira.' };
+  const t = f.split(' ');
+  t[1] = t[1] === 'w' ? 'b' : 'w'; t[3] = '-';
+  if (new Chess(t.join(' ')).in_check()) return { error: 'O lado que não joga está em xeque: essa posição não pode acontecer.' };
+  return { fen: f };
+}
+function newPosition({ fen, title = '', note = '', src = null }) {
+  const p = { id: 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), fen, title: String(title).trim().slice(0, 80), note: String(note).trim().slice(0, 2000), createdAt: Date.now() };
+  if (src) p.src = src;
+  state.positions.push(p);
+  savePositions();
+  return p;
+}
+function deletePosition(pid) {
+  state.positions = state.positions.filter(p => p.id !== pid);
+  for (const b of state.books) b.pos = b.pos.filter(x => x !== pid);
+  savePositions(); saveBooks();
+}
+/* Uma posição aberta no tabuleiro de análise vira uma "partida" sem lances que começa nela. */
+const posRecord = p => ({ id: 'pos:' + p.id, pgn: `[SetUp "1"]\n[FEN "${p.fen}"]\n\n*`, evals: [], headers: {}, notes: {} });
 function newBook(name, color, cover) {
-  const b = { id: 'b' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), name: String(name || '').trim().slice(0, 60), color, ids: [], createdAt: Date.now() };
+  const b = { id: 'b' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), name: String(name || '').trim().slice(0, 60), color, ids: [], pos: [], createdAt: Date.now() };
   if (cover) b.cover = cover;
   state.books.push(b);
   saveBooks();
@@ -148,10 +204,12 @@ function newBook(name, color, cover) {
 function deleteGame(gid) {
   state.games = state.games.filter(g => g.id !== gid);
   for (const b of state.books) b.ids = b.ids.filter(x => x !== gid);
-  saveGames(); saveBooks();
+  // posições tiradas dela continuam salvas, só perdem o link
+  for (const p of state.positions) if (p.src && p.src.gid === gid) delete p.src.gid;
+  saveGames(); saveBooks(); savePositions();
 }
-/* Base exportada: { games, books }. Bases antigas eram só a lista de partidas. */
-const exportBase = () => JSON.stringify({ app: 'analisador-xadrez', version: 2, games: sortedGames(), books: state.books }, null, 1);
+/* Base exportada: { games, books, positions }. Bases antigas eram só a lista de partidas. */
+const exportBase = () => JSON.stringify({ app: 'analisador-xadrez', version: 3, games: sortedGames(), books: state.books, positions: sortedPositions() }, null, 1);
 
 /* O resumo salvo é derivado das avaliações: recalcula quando a regra de classificação muda. */
 const SUMMARY_VERSION = 2;
@@ -334,9 +392,9 @@ function parseRoute() {
   const parts = path.split('/').filter(Boolean).map(decodeURIComponent);
   return { name: parts[0] || 'home', parts, params: new URLSearchParams(qs || '') };
 }
-const NAV_OF = { home: 'home', nova: 'home', analisando: 'home', partidas: 'book', partida: 'book', estatisticas: 'stats', config: 'settings' };
+const NAV_OF = { home: 'home', nova: 'home', analisando: 'home', partidas: 'book', partida: 'book', posicao: 'book', estatisticas: 'stats', config: 'settings' };
 /* Profundidade dentro de cada aba: decide se a transição avança ou volta. */
-const DEPTH_OF = { home: 0, nova: 1, analisando: 2, partidas: 0, partida: 1, estatisticas: 0, config: 0 };
+const DEPTH_OF = { home: 0, nova: 1, analisando: 2, partidas: 0, partida: 1, posicao: 1, estatisticas: 0, config: 0 };
 let cleanup = null, lastRouteKey = '', lastSubKey = '', lastRoute = null;
 
 function render() {
@@ -348,16 +406,17 @@ function render() {
   app.className = 'app';
   const name = NAV_OF[r.name] ? r.name : 'home';
   for (const a of $$('.nav-btn')) a.classList.toggle('active', a.dataset.nav === NAV_OF[name]);
-  // Na página de uma partida a tela tem altura fixa (ver body.game-page no CSS).
-  document.body.classList.toggle('game-page', name === 'partida');
-  // O Stockfish ao vivo só existe na página de uma partida.
-  if (name !== 'partida' && liveSF) { liveSF.terminate(); liveSF = null; }
+  // Na página de uma partida (ou de uma posição) a tela tem altura fixa (ver body.game-page no CSS).
+  const board = name === 'partida' || name === 'posicao';
+  document.body.classList.toggle('game-page', board);
+  // O Stockfish ao vivo só existe na página de uma partida ou de uma posição.
+  if (!board && liveSF) { liveSF.terminate(); liveSF = null; }
   // Fora das configurações não existe rascunho: volta a valer o que está salvo (inclusive a prévia do tema)
   if (name !== 'config' && state.ui.cfgDraft) { state.ui.cfgDraft = null; applyTheme(); }
   // Ao entrar numa partida (vindo de outra tela ou de outra partida) começa sempre do primeiro lance.
   // Trocar entre Revisão e Detalhes da mesma partida mantém o lance.
-  if (name === 'partida' && !(lastRoute === 'partida' && lastRouteKey === r.parts.slice(0, 2).join('/'))) rv.id = null;
-  const views = { home: viewHome, nova: viewNova, analisando: viewAnalisando, partida: viewPartida, partidas: viewPartidas, estatisticas: viewEstatisticas, config: viewConfig };
+  if (board && !(lastRoute === name && lastRouteKey === r.parts.slice(0, 2).join('/'))) rv.id = null;
+  const views = { home: viewHome, nova: viewNova, analisando: viewAnalisando, partida: viewPartida, posicao: viewPartida, partidas: viewPartidas, estatisticas: viewEstatisticas, config: viewConfig };
   views[name](app, r);
 
   // Transição: só quando a página muda, não quando a mesma tela se redesenha.
@@ -510,8 +569,8 @@ function viewNova(app, route) {
       </div>
       <div class="field">
         <label class="label" for="book-target">Salvar no livro</label>
-        <select id="book-target" class="select"><option value="${ALL_BOOK}">Só em Todas as partidas</option>${state.books.map(b => `<option value="${esc(b.id)}"${u.bookTarget === b.id ? ' selected' : ''}>${esc(bookTitle(b))}</option>`).join('')}</select>
-        <span class="help">Toda partida analisada entra em Todas as partidas; escolha um livro para guardá-la também nele.</span>
+        <select id="book-target" class="select"><option value="${ALL_BOOK}">Só na Coleção completa</option>${state.books.map(b => `<option value="${esc(b.id)}"${u.bookTarget === b.id ? ' selected' : ''}>${esc(bookTitle(b))}</option>`).join('')}</select>
+        <span class="help">Toda partida analisada entra na Coleção completa; escolha um livro para guardá-la também nele.</span>
       </div>
       <div class="field">
         <span class="label">Seu lado na partida</span>
@@ -782,7 +841,7 @@ function updateAnalisando() {
     read: job.readInfo || 'Lendo o PGN',
     eval: 'Avaliando posições…',
     classify: 'Classificando lances e calculando a precisão',
-    save: 'Salvando no livro de partidas',
+    save: 'Salvando nos livros',
   };
   $('#an-steps').innerHTML = Object.keys(label).map(k => `<li class="${st[k] || 'todo'}">${esc(label[k])}</li>`).join('');
   const last = job.savedIds[job.savedIds.length - 1];
@@ -859,11 +918,14 @@ let liveSF = null;
 const fkey = fen => fen.split(' ').slice(0, 4).join(' ');
 
 function viewPartida(app, route) {
-  const id = route.parts[1], tab = route.parts[2] === 'detalhes' ? 'detalhes' : 'revisao';
-  const live = id === 'atual';
-  const rec = live ? job.rec : state.games.find(g => g.id === id);
+  // #/posicao/<id>: uma posição salva no mesmo tabuleiro de análise (sem lances da partida, sem Detalhes)
+  const posMode = route.name === 'posicao';
+  const id = route.parts[1], tab = !posMode && route.parts[2] === 'detalhes' ? 'detalhes' : 'revisao';
+  const live = !posMode && id === 'atual';
+  const pos = posMode ? state.positions.find(p => p.id === id) : null;
+  const rec = posMode ? (pos ? posRecord(pos) : null) : live ? job.rec : state.games.find(g => g.id === id);
   if (!rec) {
-    app.innerHTML = `<div class="empty"><h3>Partida não encontrada</h3><p>Ela pode ter sido excluída do livro.</p><a class="btn btn-primary" href="#/partidas">Livro de partidas</a></div>`;
+    app.innerHTML = `<div class="empty"><h3>${posMode ? 'Posição não encontrada' : 'Partida não encontrada'}</h3><p>Ela pode ter sido excluída.</p><a class="btn btn-primary" href="#/partidas">Ver livros</a></div>`;
     return;
   }
   let a = null;
@@ -882,6 +944,8 @@ function viewPartida(app, route) {
     rv.drafts = new Map();
     const mineBlack = rec.side === 'b' || (isMe(g.headers.Black) && !isMe(g.headers.White));
     rv.flip = state.settings.orientation === 'mine' && mineBlack;
+    if (posMode) rv.flip = pos.fen.split(' ')[1] === 'b'; // posição: do ponto de vista de quem joga
+    else if (route.params.has('lance')) rv.ply = +route.params.get('lance') || 0; // vindo de uma posição salva
   }
   rv.ply = Math.max(0, Math.min(nPos, rv.ply));
   // Lances testados só existem na aba Revisão; em Detalhes volta para o lance de onde a variante saiu.
@@ -891,6 +955,8 @@ function viewPartida(app, route) {
   const h = g.headers;
   const hasClock = g.moves.some(m => m.clk != null);
   const keyPlies = rows.map((r, i) => (KEY_CLASSES.includes(r.cls) ? i + 1 : null)).filter(v => v != null);
+  // Numeração dos lances testados numa posição: segue o FEN (ex.: 23… se começa com as pretas no lance 23)
+  const P0 = posMode ? ((+g.fens[0].split(' ')[5] || 1) - 1) * 2 + (g.fens[0].split(' ')[1] === 'b' ? 1 : 0) : 0;
 
   app.className = 'app wide';
   app.innerHTML = `<div class="review">
@@ -905,8 +971,9 @@ function viewPartida(app, route) {
     <div class="panel">
       <div class="tabs" role="tablist">
         <a class="tab-back" href="#/partidas/${esc(bookById(state.ui.lastBook || ALL_BOOK) ? state.ui.lastBook || ALL_BOOK : ALL_BOOK)}" aria-label="Voltar ao livro" title="Voltar ao livro">${icon('back')}</a>
-        <a role="tab" class="tab" href="#/partida/${esc(id)}" aria-selected="${tab === 'revisao'}">${icon('review')}<span>Revisão</span></a>
-        <a role="tab" class="tab" href="#/partida/${esc(id)}/detalhes" aria-selected="${tab === 'detalhes'}">${icon('info')}<span>Detalhes</span></a>
+        ${posMode ? `<a role="tab" class="tab" href="#/posicao/${esc(id)}" aria-selected="true">${icon('pawn')}<span>Posição</span></a>`
+    : `<a role="tab" class="tab" href="#/partida/${esc(id)}" aria-selected="${tab === 'revisao'}">${icon('review')}<span>Revisão</span></a>
+        <a role="tab" class="tab" href="#/partida/${esc(id)}/detalhes" aria-selected="${tab === 'detalhes'}">${icon('info')}<span>Detalhes</span></a>`}
       </div>
       ${live ? `<p class="small muted">${job.running ? `Resultado parcial · análise em andamento (${jobPct()}%) · <a href="#/analisando">ver progresso</a>` : 'Resultado parcial da última análise.'}</p>` : ''}
       <div id="rv-content" class="panel"></div>
@@ -920,10 +987,12 @@ function viewPartida(app, route) {
           <button class="ctrl" data-go="last" title="Fim (End)" aria-label="Fim">${icon('last')}</button>
         </div>
         <div class="tools">
-          <button class="tool" data-tool="tab" title="${tab === 'revisao' ? 'Ver detalhes' : 'Ver revisão'}" aria-label="Alternar aba">${icon('chart')}</button>
+          ${posMode ? '' : `<button class="tool" data-tool="tab" title="${tab === 'revisao' ? 'Ver detalhes' : 'Ver revisão'}" aria-label="Alternar aba">${icon('chart')}</button>`}
           <button class="tool" data-tool="flip" title="Girar tabuleiro" aria-label="Girar tabuleiro">${icon('flip')}</button>
-          ${live ? '' : `<button class="tool" data-tool="books" title="Livros desta partida" aria-label="Livros desta partida">${icon('book')}</button>`}
-          <button class="tool" data-tool="pgn" title="Baixar PGN" aria-label="Baixar PGN">${icon('download')}</button>
+          <button class="tool" data-tool="save-pos" title="Salvar a posição do tabuleiro" aria-label="Salvar a posição do tabuleiro">${icon('bookmark')}</button>
+          ${live ? '' : `<button class="tool" data-tool="books" title="Livros desta ${posMode ? 'posição' : 'partida'}" aria-label="Livros desta ${posMode ? 'posição' : 'partida'}">${icon('book')}</button>`}
+          ${posMode ? `<button class="tool" data-tool="fen" title="Copiar o FEN da posição do tabuleiro" aria-label="Copiar FEN">${icon('copy')}</button>`
+    : `<button class="tool" data-tool="pgn" title="Baixar PGN" aria-label="Baixar PGN">${icon('download')}</button>`}
           <button class="tool" data-tool="theme" title="Trocar tema do tabuleiro" aria-label="Trocar tema do tabuleiro">${icon('theme')}</button>
         </div>
       </div>
@@ -934,16 +1003,16 @@ function viewPartida(app, route) {
   if (tab === 'revisao') {
     content.innerHTML = `
       <div class="cur-moves" id="rv-cur"></div>
-      <div class="opening-line">${icon('info')}<span>${esc(g.opening)}${g.bookLen ? ` · teoria até o lance ${Math.ceil(g.bookLen / 2)}` : ''}${rec.depth ? ` · profundidade ${rec.depth}` : ''} · ${esc(engineOf(rec))}</span></div>
+      ${posMode ? '<div class="pos-card" id="pos-card"></div>' : `<div class="opening-line">${icon('info')}<span>${esc(g.opening)}${g.bookLen ? ` · teoria até o lance ${Math.ceil(g.bookLen / 2)}` : ''}${rec.depth ? ` · profundidade ${rec.depth}` : ''} · ${esc(engineOf(rec))}</span></div>`}
       <div class="live" id="rv-live">
         <div class="live-head"><span class="live-dot" id="live-dot"></span><h3 id="live-name">Stockfish ao vivo</h3><span class="small muted num" id="live-depth"></span>
           <label class="switch"><input type="checkbox" id="live-toggle"${state.settings.live !== false ? ' checked' : ''} aria-label="Stockfish ao vivo"><span></span></label></div>
         <div class="live-lines" id="live-lines"></div>
       </div>
       <div class="verdict" id="rv-verdict"></div>
-      ${live ? '' : '<div class="note-card" id="rv-note"></div>'}
-      <button class="btn btn-primary btn-block btn-key" id="rv-key"${keyPlies.length ? '' : ' disabled'}>${icon('key')} ${keyPlies.length ? 'Próximo lance-chave' : 'Nenhum erro encontrado'}</button>
-      <div class="history" id="rv-hist">${historyHTML(g, rows, live ? null : rec.notes)}</div>`;
+      ${live || posMode ? '' : '<div class="note-card" id="rv-note"></div>'}
+      ${posMode ? '' : `<button class="btn btn-primary btn-block btn-key" id="rv-key"${keyPlies.length ? '' : ' disabled'}>${icon('key')} ${keyPlies.length ? 'Próximo lance-chave' : 'Nenhum erro encontrado'}</button>
+      <div class="history" id="rv-hist">${historyHTML(g, rows, live ? null : rec.notes)}</div>`}`;
   } else {
     content.innerHTML = detailsHTML(rec, a) + (live ? '' : `<div class="card stack notes-card" id="rv-notes"></div>`);
   }
@@ -1007,7 +1076,7 @@ function viewPartida(app, route) {
       best = liveBest();
     } else {
       const ply = rv.ply, m = ply > 0 ? g.moves[ply - 1] : null, e = ev[ply], row = ply > 0 ? rows[ply - 1] : null;
-      last = m; best = e ? e[2] : null;
+      last = m; best = e ? e[2] : liveBest();
       badge = m && row ? { sq: m.to, cls: row.cls } : null;
     }
     ui.arrow = best;
@@ -1076,12 +1145,12 @@ function viewPartida(app, route) {
     const from = bm ? `${moveNum(v.base, bm.color)} ${esc(bm.san)}` : 'posição inicial';
     let moves = '';
     v.nodes.forEach((n, i) => {
-      const ply = v.base + i + 1;
+      const ply = P0 + v.base + i + 1;
       const num = n.color === 'w' ? `${Math.ceil(ply / 2)}.` : i === 0 ? `${Math.ceil(ply / 2)}…` : '';
       const gr = n.grade;
       moves += `${num ? `<em>${num}</em>` : ''}<button class="mv${v.idx === i + 1 ? ' on' : ''}" data-v="${i + 1}">${clsDot(gr)}${esc(n.san)}${gr && CLS_SYM[gr.cls] ? `<sup class="s-${gr.cls}">${CLS_SYM[gr.cls]}</sup>` : ''}</button>`;
     });
-    return `<div class="var-head"><span class="small muted">Testando a partir de <b>${from}</b></span><button class="btn btn-soft btn-sm" data-act="exit-var">${icon('back')} Voltar à partida</button></div>
+    return `<div class="var-head"><span class="small muted">${posMode ? "Testando a partir da <b>posição salva</b>" : `Testando a partir de <b>${from}</b>`}</span><button class="btn btn-soft btn-sm" data-act="exit-var">${icon('back')} ${posMode ? 'Voltar à posição' : 'Voltar à partida'}</button></div>
       <div class="var-moves">${moves || '<span class="small muted">Mova uma peça no tabuleiro.</span>'}</div>`;
   };
   const varVerdictHTML = () => {
@@ -1090,13 +1159,51 @@ function viewPartida(app, route) {
       return `<div class="verdict-head"><span class="vbadge">${icon('pawn')}</span><h3>Teste seus lances</h3></div>
         <p class="desc">Clique ou arraste uma peça para jogar. Cada lance é avaliado como na análise da partida.</p>`;
     }
-    const n = v.nodes[v.idx - 1], num = moveNum(v.base + v.idx, n.color), gr = gradeNode(v.idx);
+    const n = v.nodes[v.idx - 1], num = moveNum(P0 + v.base + v.idx, n.color), gr = gradeNode(v.idx);
     if (!gr) {
       return `<div class="verdict-head"><span class="vbadge">…</span><h3>${num} ${esc(n.san)}</h3></div>
         <p class="desc">${liveOn() ? 'Avaliando o lance…' : 'Ligue o Stockfish ao vivo para avaliar este lance.'}</p>`;
     }
     const before = rv.cache.get(fkey(varFen(v.idx - 1))), after = rv.cache.get(fkey(n.fen));
     return verdictCard({ cls: gr.cls, num, san: n.san, bs: uciToSan(varFen(v.idx - 1), gr.best), e0: before, e1: after, acc: gr.acc, wb: gr.wb, wa: gr.wa, tested: true });
+  };
+
+  /* ---------- Posição salva ---------- */
+  const posCurHTML = () => `<div class="mline"><em>—</em><span class="muted">Posição salva</span><span></span></div>`;
+  const posVerdictHTML = () => `<div class="verdict-head"><span class="vbadge">${icon('pawn')}</span><h3>${posTurn(pos.fen)}</h3></div>
+    <p class="desc">Clique ou arraste uma peça para testar lances a partir daqui. Cada lance é avaliado como na análise de uma partida, e o Stockfish ao vivo mostra as melhores continuações.</p>`;
+  const paintPosCard = () => {
+    const box = $('#pos-card');
+    if (!box) return;
+    const from = posFrom(pos), gid = pos.src && pos.src.gid && state.games.some(x => x.id === pos.src.gid) ? pos.src.gid : null;
+    box.innerHTML = `<div class="pos-card-head"><div><span class="ob-kicker">Posição salva</span><h2 class="${pos.title ? '' : 'untitled'}">${esc(posTitle(pos))}</h2></div>
+        <button type="button" class="btn btn-soft btn-sm" data-pos="edit">Editar</button></div>
+      ${pos.note ? `<p class="note-text">${esc(pos.note)}</p>` : ''}
+      ${from ? `<p class="small muted">${gid ? `<a href="#/partida/${esc(gid)}?lance=${+pos.src.ply || 0}">${esc(from)}</a>` : esc(from)}</p>` : ''}
+      <code class="pos-fen" title="FEN da posição">${esc(pos.fen)}</code>`;
+  };
+  const editPos = async () => {
+    const r = await positionFormModal({ title: 'Editar posição', fen: pos.fen, name: pos.title, note: pos.note, showBooks: false, confirm: 'Salvar' });
+    if (!r) return;
+    pos.title = r.title; pos.note = r.note;
+    savePositions(); paintPosCard(); toast('Posição atualizada');
+  };
+  /* "Salvar posição": guarda a posição do tabuleiro (da partida ou de um lance testado) num ou mais livros. */
+  const savePosFromBoard = async () => {
+    const fen = curFen(), had = state.positions.find(p => fkey(p.fen) === fkey(fen));
+    if (had) { toast('Essa posição já está salva'); await pickBooksFor(had.id, 'pos'); return; }
+    let src = null;
+    if (!posMode) {
+      const base = shownPly(), bm = base > 0 ? g.moves[base - 1] : null;
+      src = { game: `${nameOf(h, 'w')} × ${nameOf(h, 'b')}`, ply: base, after: bm ? `${moveNum(base, bm.color)} ${bm.san}` : '', var: !!(rv.var && rv.var.idx > 0) };
+      if (!live) src.gid = rec.id;
+    }
+    const lb = state.ui.lastBook && state.ui.lastBook !== ALL_BOOK && state.books.some(b => b.id === state.ui.lastBook) ? state.ui.lastBook : null;
+    const r = await positionFormModal({ title: 'Salvar posição', fen, books: lb ? [lb] : [], confirm: 'Salvar posição' });
+    if (!r) return;
+    const { p } = storePosition(r, src);
+    const nb = booksOfPos(p.id).length;
+    toast(nb ? `Posição salva em ${plural(nb, 'livro', 'livros')}` : 'Posição salva na Coleção completa');
   };
 
   /* Joga um lance a partir da posição exibida. Segue a partida se for o próximo lance dela. */
@@ -1181,8 +1288,9 @@ function viewPartida(app, route) {
     raf = requestAnimationFrame(() => {
       raf = 0;
       paintLive();
-      if (rv.var) setEvalbar(currentEval());
-      if (rv.var && !ui.drag && liveBest() !== ui.arrow) drawBoard();
+      const free = rv.var || !ev[rv.ply]; // sem avaliação guardada: segue o motor ao vivo
+      if (free) setEvalbar(currentEval());
+      if (free && !ui.drag && liveBest() !== ui.arrow) drawBoard();
     });
   };
   /* Uma avaliação nova pode completar a nota do lance testado. */
@@ -1292,7 +1400,7 @@ function viewPartida(app, route) {
       rv.drafts.set(k, ''); saveNotes(rec, k); ui.noteEdit = false; markHist(k); paintNote(); toast('Comentário apagado');
     } else if (act === 'save-geral') { saveNotes(rec, 'geral'); paintNotesCard(); toast('Impressões salvas'); }
   });
-  if (!live) {
+  if (!live && !posMode) {
     leaveGuard = {
       dirty: () => notesDirty(rec), stays: r => r.name === 'partida' && r.parts[1] === id,
       save: () => saveNotes(rec), discard: () => rv.drafts.clear(),
@@ -1316,8 +1424,8 @@ function viewPartida(app, route) {
     dis.nextKey = !keyPlies.some(k => k > ply);
     for (const [k, d] of Object.entries(dis)) { const b = $(`[data-go="${k}"]`); if (b) b.disabled = d; }
     if (tab === 'revisao') {
-      $('#rv-cur').innerHTML = v ? varLineHTML() : curMovesHTML(g, rows, ply);
-      $('#rv-verdict').innerHTML = v ? varVerdictHTML() : verdictHTML(a, ply);
+      $('#rv-cur').innerHTML = v ? varLineHTML() : posMode ? posCurHTML() : curMovesHTML(g, rows, ply);
+      $('#rv-verdict').innerHTML = v ? varVerdictHTML() : posMode ? posVerdictHTML() : verdictHTML(a, ply);
       for (const b of $$('#rv-hist .mv.on')) b.classList.remove('on');
       const cur = $(`#rv-hist .mv[data-i="${ply}"]`);
       if (cur) {
@@ -1341,6 +1449,7 @@ function viewPartida(app, route) {
 
   const nextKey = () => keyPlies.find(k => k > shownPly()) ?? keyPlies[0];
   $('.review', app).addEventListener('click', e => {
+    if (e.target.closest('[data-pos="edit"]')) { editPos(); return; }
     const mv = e.target.closest('.mv[data-i]');
     if (mv) return go(+mv.dataset.i);
     const vm = e.target.closest('.mv[data-v]');
@@ -1365,7 +1474,12 @@ function viewPartida(app, route) {
       const tool = t.dataset.tool;
       if (tool === 'tab') location.hash = `#/partida/${id}${tab === 'revisao' ? '/detalhes' : ''}`;
       else if (tool === 'flip') { rv.flip = !rv.flip; refresh(); }
-      else if (tool === 'books') pickBooksFor(rec.id);
+      else if (tool === 'books') { if (posMode) pickBooksFor(pos.id, 'pos'); else pickBooksFor(rec.id); }
+      else if (tool === 'save-pos') savePosFromBoard();
+      else if (tool === 'fen') {
+        const f = curFen();
+        navigator.clipboard.writeText(f).then(() => toast('FEN copiado'), () => toast('Não foi possível copiar: ' + f));
+      }
       else if (tool === 'pgn') downloadFile(`${nameOf(h, 'w')}-vs-${nameOf(h, 'b')}.pgn`.replace(/[^\w.\-]+/g, '_'), live ? rec.pgn : pgnWithNotes(rec, g), 'application/x-chess-pgn');
       else if (tool === 'theme') {
         const order = BOARD_THEMES.map(t => t[0]);
@@ -1632,6 +1746,7 @@ function viewPartida(app, route) {
   cleanup = () => { prevCleanup(); offLoad(); };
   refresh();
   paintNotesCard();
+  paintPosCard();
 }
 
 const moveNum = (ply, color) => `${Math.ceil(ply / 2)}${color === 'w' ? '.' : '…'}`;
@@ -1747,19 +1862,20 @@ function drawDetailsChart(a, ply) {
   $('#rv-chart-cap').textContent = m ? `Lance atual: ${moveNum(ply, m.color)} ${m.san}` : 'Posição inicial';
 }
 
-/* ---------- Livros de partidas ----------
-   #/partidas            estante com os livros ("Todas as partidas" primeiro)
-   #/partidas/<id>       livro aberto: folha de rosto à esquerda, índice de partidas à direita */
+/* ---------- Livros ----------
+   #/partidas            estante com os livros ("Coleção completa" primeiro)
+   #/partidas/<id>       livro aberto: folha de rosto à esquerda, índice de partidas e posições à direita
+   #/posicao/<id>        uma posição salva, aberta no tabuleiro de análise (ver viewPartida) */
 const pad2 = n => String(n).padStart(2, '0');
 const plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
 /* Capa: um retângulo na cor do livro (ou a foto escolhida) com a lombada sugerida à esquerda.
    tag = 'a' (estante) ou 'div' (dentro do livro). */
 function bookCoverHTML(b, tag = 'a') {
-  const n = bookGames(b).length;
-  const attrs = tag === 'a' ? ` href="#/partidas/${esc(b.id)}" aria-label="${esc(bookTitle(b))}, ${plural(n, 'partida', 'partidas')}"` : ' aria-hidden="true"';
+  const cnt = bookCount(b);
+  const attrs = tag === 'a' ? ` href="#/partidas/${esc(b.id)}" aria-label="${esc(bookTitle(b))}, ${esc(cnt)}"` : ' aria-hidden="true"';
   return `<${tag} class="bk"${attrs} style="--bk:${bookColor(b.color)}">
     <span class="bk-cover${b.cover ? ' has-photo' : ''}${b.name ? '' : ' no-title'}"${b.cover ? ` style="background-image:url('${b.cover}')"` : ''}>${b.name ? `<span class="bk-title">${esc(b.name)}</span>${icon('pawn', 'bk-icon')}` : ''}</span>
-    ${tag === 'a' ? `<span class="bk-name${b.name ? '' : ' untitled'}">${esc(bookTitle(b))}</span><span class="bk-sub">${b.all ? 'Coleção completa · ' : ''}${plural(n, 'partida', 'partidas')}</span>` : ''}
+    ${tag === 'a' ? `<span class="bk-name${b.name ? '' : ' untitled'}">${esc(bookTitle(b))}</span><span class="bk-sub">${esc(cnt)}</span>` : ''}
   </${tag}>`;
 }
 function viewPartidas(app, route) {
@@ -1767,7 +1883,7 @@ function viewPartidas(app, route) {
   if (id) return viewLivro(app, route, id);
   const all = bookById(ALL_BOOK);
   app.innerHTML = `
-    <header class="page-head"><h1>Livros de partidas</h1><p class="lead">Toda partida analisada entra em Todas as partidas. Crie livros por tema (aberturas, finais, torneios…) para organizar as que quiser.</p></header>
+    <header class="page-head"><h1>Livros</h1><p class="lead">Guarde partidas analisadas e posições para estudar. Tudo o que você salva fica na Coleção completa; crie livros por tema (aberturas, finais, táticas…) para organizar.</p></header>
     <div class="shelf">
       ${[all, ...state.books].map(b => `<div class="shelf-slot">${bookCoverHTML(b)}</div>`).join('')}
       <div class="shelf-slot"><button type="button" class="bk bk-new" id="new-book"><span class="bk-cover">${icon('plus')}</span><span class="bk-name">Novo livro</span><span class="bk-sub">Nome, cor e foto da capa</span></button></div>
@@ -1780,15 +1896,29 @@ function viewPartidas(app, route) {
     location.hash = '#/partidas/' + b.id;
   });
 }
+/* Texto de origem de uma posição: "Da partida A × B, depois de 23. Cf3" */
+function posFrom(p) {
+  const s = p.src;
+  if (!s || !s.game) return '';
+  return `${s.var ? 'Variante de' : 'Da partida'} ${s.game}${s.after ? `${s.var ? ', a partir de ' : ', depois de '}${s.after}` : ', posição inicial'}`;
+}
+/* Linha de baixo de uma posição na lista: a vez, de onde veio (quando o título não diz) */
+function posSub(p) {
+  const s = p.src;
+  let from = '';
+  if (p.title) from = posFrom(p);
+  else if (s && s.game) from = s.after ? `${s.var ? 'Variante a partir de' : 'Depois de'} ${s.after}` : 'Posição inicial';
+  return [posTurn(p.fen), from].filter(Boolean).join(' · ');
+}
 function viewLivro(app, route, id) {
   const b = bookById(id);
   if (!b) {
-    app.innerHTML = `<div class="empty"><h3>Livro não encontrado</h3><p>Ele pode ter sido excluído.</p><a class="btn btn-primary" href="#/partidas">Ver estante</a></div>`;
+    app.innerHTML = `<div class="empty"><h3>Livro não encontrado</h3><p>Ele pode ter sido excluído.</p><a class="btn btn-primary" href="#/partidas">Ver livros</a></div>`;
     return;
   }
   state.ui.lastBook = id;
   if (route.params.has('q')) state.ui.q = route.params.get('q');
-  const games = bookGames(b), n = games.length;
+  const games = bookGames(b), n = games.length, positions = bookPositions(b), np = positions.length;
   const accs = games.flatMap(r => {
     const s = r.summary || {}, mine = isMe(r.headers.White) ? ['w'] : isMe(r.headers.Black) ? ['b'] : !myNames().length && (r.side === 'w' || r.side === 'b') ? [r.side] : [];
     return mine.map(c => s[c] && s[c].acc).filter(v => v != null);
@@ -1797,26 +1927,28 @@ function viewLivro(app, route, id) {
   const fact = (k, v) => `<div><dt>${k}</dt><dd>${v}</dd></div>`;
   app.className = 'app wide';
   app.innerHTML = `<div class="livro-page">
-    <a class="back-link" href="#/partidas">${icon('back')} Estante</a>
+    <a class="back-link" href="#/partidas">${icon('back')} Livros</a>
     <div class="open-book" style="--bk:${bookColor(b.color)}">
       <section class="ob-page ob-left">
         ${bookCoverHTML(b, 'div')}
-        <div class="ob-heading"><span class="ob-kicker">${b.all ? 'Coleção completa' : 'Livro de partidas'}</span><h1 class="ob-title${b.name ? '' : ' untitled'}">${esc(bookTitle(b))}</h1></div>
+        <div class="ob-heading"><span class="ob-kicker">${b.all ? 'Tudo o que você salvou' : 'Livro'}</span><h1 class="ob-title${b.name ? '' : ' untitled'}">${esc(bookTitle(b))}</h1></div>
         <dl class="ob-facts">
           ${fact('Partidas', pad2(n))}
+          ${fact('Posições', pad2(np))}
           ${accs.length ? fact('Sua precisão média', fmt1(accs.reduce((x, y) => x + y, 0) / accs.length) + '%') : ''}
           ${last ? fact('Última análise', esc(new Date(last.createdAt || Date.now()).toLocaleDateString('pt-BR'))) : ''}
-          ${b.all ? fact('Livros temáticos', pad2(state.books.length)) : fact('Criado em', esc(new Date(b.createdAt || Date.now()).toLocaleDateString('pt-BR')))}
+          ${b.all ? fact('Livros', pad2(state.books.length)) : fact('Criado em', esc(new Date(b.createdAt || Date.now()).toLocaleDateString('pt-BR')))}
         </dl>
         <div class="ob-actions">
           <a class="btn btn-primary btn-sm" href="#/nova${b.all ? '' : '?livro=' + encodeURIComponent(b.id)}">${icon('plus')} Analisar partida${b.all ? '' : ' para este livro'}</a>
+          <button type="button" class="btn btn-sm" data-act="add-pos">${icon('plus')} Adicionar posição</button>
           ${b.all ? '<button type="button" class="btn btn-sm" data-act="copy">' + icon('copy') + ' Copiar base (JSON)</button>'
-            : `<button type="button" class="btn btn-sm" data-act="add">Adicionar partidas</button><button type="button" class="btn btn-sm" data-act="edit">Renomear ou trocar capa</button><button type="button" class="btn btn-sm btn-ghost-danger" data-act="del-book">Excluir livro</button>`}
+            : `<button type="button" class="btn btn-sm" data-act="add">Escolher partidas e posições</button><button type="button" class="btn btn-sm" data-act="edit">Renomear ou trocar capa</button><button type="button" class="btn btn-sm btn-ghost-danger" data-act="del-book">Excluir livro</button>`}
         </div>
       </section>
       <section class="ob-page ob-right">
-        <div class="ob-head"><h2>Partidas</h2>
-          <div class="input-icon ob-search">${icon('search')}<input id="q" class="input" type="search" placeholder="Buscar jogador, abertura, evento ou comentário" value="${esc(state.ui.q)}"></div></div>
+        <div class="ob-head"><h2>Índice</h2>
+          <div class="input-icon ob-search">${icon('search')}<input id="q" class="input" type="search" placeholder="Buscar jogador, abertura, posição ou comentário" value="${esc(state.ui.q)}"></div></div>
         <div id="toc"></div>
       </section>
     </div></div>`;
@@ -1824,15 +1956,18 @@ function viewLivro(app, route, id) {
   const renderToc = () => {
     const q = state.ui.q.trim().toLowerCase();
     const list = games.filter(r => !q || [r.headers.White, r.headers.Black, r.opening, r.headers.Event, r.impressions, ...Object.values(r.notes || {})].join(' ').toLowerCase().includes(q));
+    const plist = positions.filter(p => !q || [posTitle(p), p.note, posFrom(p)].join(' ').toLowerCase().includes(q));
     const who = nm => (isMe(nm) ? `<b class="me">${esc(nm)}</b>` : esc(nm || '—'));
     const box = $('#toc');
-    if (!n) {
-      box.innerHTML = `<div class="ob-empty"><p>${b.all ? 'Nenhuma partida analisada ainda.' : 'Este livro ainda está em branco.'}</p>
-        <p class="small muted">${b.all ? 'Analise uma partida e ela aparece aqui.' : 'Adicione partidas que você já analisou, ou analise uma nova direto para este livro.'}</p>
-        ${b.all ? '' : '<button type="button" class="btn btn-soft btn-sm" data-act="add">Adicionar partidas</button>'}</div>`;
+    if (!n && !np) {
+      box.innerHTML = `<div class="ob-empty"><p>${b.all ? 'Nada salvo ainda.' : 'Este livro ainda está em branco.'}</p>
+        <p class="small muted">${b.all ? 'Analise uma partida ou adicione uma posição e ela aparece aqui.' : 'Adicione partidas que você já analisou e posições (de uma partida ou pelo FEN), ou analise uma partida nova direto para este livro.'}</p>
+        <div class="row">${b.all ? '' : '<button type="button" class="btn btn-soft btn-sm" data-act="add">Escolher partidas e posições</button>'}<button type="button" class="btn btn-soft btn-sm" data-act="add-pos">Adicionar posição</button></div></div>`;
       return;
     }
-    box.innerHTML = list.length ? `<ol class="toc">${list.map(r => {
+    if (!list.length && !plist.length) { box.innerHTML = '<p class="ob-empty small muted">Nada encontrado para essa busca.</p>'; return; }
+    const both = n && np; // com os dois tipos no livro, cada lista ganha um título
+    const gamesHTML = list.length ? `${both ? `<h3 class="toc-sec">Partidas <span>${pad2(list.length)}</span></h3>` : ''}<ol class="toc">${list.map(r => {
       const h = r.headers, s = r.summary || {}, others = booksOf(r.id).filter(x => x.id !== b.id);
       const noted = r.impressions || (r.notes && Object.keys(r.notes).length);
       return `<li class="toc-item" data-open="${esc(r.id)}">
@@ -1847,17 +1982,38 @@ function viewLivro(app, route, id) {
           ${b.all ? `<button type="button" class="btn btn-sm btn-ghost-danger" data-del="${esc(r.id)}">Excluir</button>` : `<button type="button" class="btn btn-sm" data-rm="${esc(r.id)}" title="Tira só deste livro; a partida continua salva">Tirar do livro</button>`}
         </div>
       </li>`;
-    }).join('')}</ol>` : '<p class="ob-empty small muted">Nada encontrado para essa busca.</p>';
+    }).join('')}</ol>` : '';
+    const posHTML = plist.length ? `${both ? `<h3 class="toc-sec">Posições <span>${pad2(plist.length)}</span></h3>` : ''}<ul class="pos-grid">${plist.map(p => {
+      const others = booksOfPos(p.id).filter(x => x.id !== b.id);
+      return `<li class="pos-item" data-open-pos="${esc(p.id)}" tabindex="0" aria-label="${esc(posTitle(p))}">
+        <div class="pos-thumb">${boardSVG(p.fen, { coords: false, flip: p.fen.split(' ')[1] === 'b' })}</div>
+        <div class="pos-main">
+          <b class="pos-title${p.title ? '' : ' untitled'}">${esc(posTitle(p))}</b>
+          <span class="toc-sub">${esc(posSub(p))}</span>
+          ${p.note ? `<span class="pos-note">${esc(p.note)}</span>` : ''}
+          ${b.all && others.length ? `<div class="toc-books">${others.map(x => `<span class="chip" style="--bk:${bookColor(x.color)}">${esc(bookTitle(x))}</span>`).join('')}</div>` : ''}
+        </div>
+        <div class="pos-acts">
+          <button type="button" class="btn btn-sm" data-pbooks="${esc(p.id)}" title="Escolher os livros desta posição">${icon('book')} Livros</button>
+          ${b.all ? `<button type="button" class="btn btn-sm btn-ghost-danger" data-pdel="${esc(p.id)}">Excluir</button>` : `<button type="button" class="btn btn-sm" data-prm="${esc(p.id)}" title="Tira só deste livro; a posição continua salva">Tirar do livro</button>`}
+        </div>
+      </li>`;
+    }).join('')}</ul>` : '';
+    box.innerHTML = gamesHTML + posHTML;
   };
   $('#q').addEventListener('input', e => { state.ui.q = e.target.value; renderToc(); });
-  $('.livro-page', app).addEventListener('click', async e => {
+  const page = $('.livro-page', app);
+  page.addEventListener('keydown', e => {
+    if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[data-open-pos]')) { e.preventDefault(); location.hash = '#/posicao/' + e.target.dataset.openPos; }
+  });
+  page.addEventListener('click', async e => {
     const act = e.target.closest('[data-act]');
     if (act) {
       const a = act.dataset.act;
       if (a === 'copy') {
         const json = exportBase();
         try { await navigator.clipboard.writeText(json); toast('Base copiada para a área de transferência'); }
-        catch (err) { downloadFile('livros-de-partidas.json', json, 'application/json'); toast('Base baixada como arquivo JSON'); }
+        catch (err) { downloadFile('livros-xadrez.json', json, 'application/json'); toast('Base baixada como arquivo JSON'); }
       } else if (a === 'edit') {
         const r = await bookFormModal({ title: 'Editar livro', name: b.name, color: b.color, cover: b.cover || null, confirm: 'Salvar' });
         if (!r) return;
@@ -1865,27 +2021,46 @@ function viewLivro(app, route, id) {
         if (r.cover) b.cover = r.cover; else delete b.cover;
         saveBooks(); render(); toast('Livro atualizado');
       } else if (a === 'del-book') {
-        const ok = await confirmModal({ title: b.name ? `Excluir o livro "${b.name}"?` : 'Excluir este livro?', text: `O livro some da estante. As ${plural(n, 'partida continua salva', 'partidas continuam salvas')} em Todas as partidas.`, confirm: 'Excluir livro' });
+        const what = [n ? plural(n, 'partida', 'partidas') : '', np ? plural(np, 'posição', 'posições') : ''].filter(Boolean).join(' e ');
+        const ok = await confirmModal({ title: b.name ? `Excluir o livro "${b.name}"?` : 'Excluir este livro?', text: `O livro some da estante.${what ? ` ${n + np === 1 ? 'A' : 'As'} ${what} ${n + np === 1 ? 'continua salva' : 'continuam salvas'} na Coleção completa.` : ''}`, confirm: 'Excluir livro' });
         if (!ok) return;
         state.books = state.books.filter(x => x.id !== b.id); saveBooks();
         toast('Livro excluído');
         location.hash = '#/partidas';
       } else if (a === 'add') {
-        const all = sortedGames();
-        if (!all.length) { toast('Analise uma partida primeiro'); return; }
+        const all = sortedGames(), allP = sortedPositions();
+        if (!all.length && !allP.length) { toast('Analise uma partida ou adicione uma posição primeiro'); return; }
+        const heads = all.length && allP.length;
         const ids = await checklistModal({
-          title: b.name ? `Partidas em "${b.name}"` : 'Partidas neste livro', text: 'Marque as partidas que devem estar neste livro.', confirm: 'Salvar',
-          items: all.map(r => ({ id: r.id, label: `${r.headers.White || 'Brancas'} × ${r.headers.Black || 'Pretas'}`, sub: `${r.headers.Result || '*'} · ${r.opening}${r.headers.Date && !/\?/.test(r.headers.Date) ? ' · ' + fmtDate(r.headers.Date) : ''}`, checked: b.ids.includes(r.id) })),
+          title: b.name ? `Conteúdo de "${b.name}"` : 'Conteúdo deste livro', text: 'Marque as partidas e as posições que devem estar neste livro.', confirm: 'Salvar',
+          items: [
+            ...(heads ? [{ head: 'Partidas' }] : []),
+            ...all.map(r => ({ id: 'g:' + r.id, label: `${r.headers.White || 'Brancas'} × ${r.headers.Black || 'Pretas'}`, sub: `${r.headers.Result || '*'} · ${r.opening}${r.headers.Date && !/\?/.test(r.headers.Date) ? ' · ' + fmtDate(r.headers.Date) : ''}`, checked: b.ids.includes(r.id) })),
+            ...(heads ? [{ head: 'Posições' }] : []),
+            ...allP.map(p => ({ id: 'p:' + p.id, label: posTitle(p), sub: posSub(p), checked: b.pos.includes(p.id) })),
+          ],
         });
         if (!ids) return;
-        b.ids = ids; saveBooks(); render(); toast('Livro atualizado');
+        b.ids = ids.filter(x => x.startsWith('g:')).map(x => x.slice(2));
+        b.pos = ids.filter(x => x.startsWith('p:')).map(x => x.slice(2));
+        saveBooks(); render(); toast('Livro atualizado');
+      } else if (a === 'add-pos') {
+        const r = await positionFormModal({ title: 'Adicionar posição', askFen: true, books: b.all ? [] : [b.id], confirm: 'Salvar posição' });
+        if (!r) return;
+        const { dup } = storePosition(r);
+        render();
+        toast(dup ? 'Essa posição já estava salva: livros atualizados' : 'Posição salva');
       }
       return;
     }
     const bk = e.target.closest('[data-books]');
     if (bk) { e.stopPropagation(); if (await pickBooksFor(bk.dataset.books)) render(); return; }
+    const pbk = e.target.closest('[data-pbooks]');
+    if (pbk) { e.stopPropagation(); if (await pickBooksFor(pbk.dataset.pbooks, 'pos')) render(); return; }
     const rm = e.target.closest('[data-rm]');
     if (rm) { e.stopPropagation(); b.ids = b.ids.filter(x => x !== rm.dataset.rm); saveBooks(); render(); toast(b.name ? `Partida tirada de "${b.name}"` : 'Partida tirada do livro'); return; }
+    const prm = e.target.closest('[data-prm]');
+    if (prm) { e.stopPropagation(); b.pos = b.pos.filter(x => x !== prm.dataset.prm); saveBooks(); render(); toast(b.name ? `Posição tirada de "${b.name}"` : 'Posição tirada do livro'); return; }
     const del = e.target.closest('[data-del]');
     if (del) {
       e.stopPropagation();
@@ -1900,30 +2075,294 @@ function viewLivro(app, route, id) {
       if (ok) { deleteGame(r.id); render(); toast('Partida excluída'); }
       return;
     }
+    const pdel = e.target.closest('[data-pdel]');
+    if (pdel) {
+      e.stopPropagation();
+      const p = state.positions.find(x => x.id === pdel.dataset.pdel);
+      if (!p) return;
+      const inBooks = booksOfPos(p.id).length;
+      const ok = await confirmModal({
+        title: 'Excluir posição?',
+        text: `"${posTitle(p)}" será apagada, com o seu comentário${inBooks ? `, e sai de ${plural(inBooks, 'livro', 'livros')}` : ''}. Essa ação não pode ser desfeita.`,
+        confirm: 'Excluir posição',
+      });
+      if (ok) { deletePosition(p.id); render(); toast('Posição excluída'); }
+      return;
+    }
     const row = e.target.closest('[data-open]');
-    if (row) location.hash = '#/partida/' + row.dataset.open;
+    if (row) { location.hash = '#/partida/' + row.dataset.open; return; }
+    const prow = e.target.closest('[data-open-pos]');
+    if (prow) location.hash = '#/posicao/' + prow.dataset.openPos;
   });
   renderToc();
 }
 
-/* Escolhe em quais livros fica uma partida (com opção de criar um livro novo). Devolve true se mudou. */
-async function pickBooksFor(gid) {
-  const r = state.games.find(g => g.id === gid);
-  if (!r) return false;
+/* Escolhe em quais livros fica uma partida (kind 'game') ou uma posição (kind 'pos'),
+   com opção de criar um livro novo. Devolve true se mudou. */
+async function pickBooksFor(id, kind = 'game') {
+  const isPos = kind === 'pos', field = isPos ? 'pos' : 'ids';
+  if (!(isPos ? state.positions : state.games).some(x => x.id === id)) return false;
   const res = await checklistModal({
-    title: 'Livros desta partida', text: 'Ela sempre fica em Todas as partidas. Marque os livros temáticos onde ela também deve estar.', confirm: 'Salvar', allowNew: true,
-    items: state.books.map(b => ({ id: b.id, label: bookTitle(b), color: bookColor(b.color), checked: b.ids.includes(gid) })),
+    title: isPos ? 'Livros desta posição' : 'Livros desta partida', text: 'Ela sempre fica na Coleção completa. Marque os livros onde ela também deve estar.', confirm: 'Salvar', allowNew: true,
+    items: state.books.map(b => ({ id: b.id, label: bookTitle(b), color: bookColor(b.color), checked: b[field].includes(id) })),
   });
   if (!res) return false;
   for (const b of state.books) {
-    const has = b.ids.includes(gid), want = res.includes(b.id);
-    if (want && !has) b.ids.push(gid);
-    if (!want && has) b.ids = b.ids.filter(x => x !== gid);
+    const has = b[field].includes(id), want = res.includes(b.id);
+    if (want && !has) b[field].push(id);
+    if (!want && has) b[field] = b[field].filter(x => x !== id);
   }
-  if (res.newBook) newBook(res.newBook.name, res.newBook.color).ids.push(gid);
+  if (res.newBook) newBook(res.newBook.name, res.newBook.color)[field].push(id);
   saveBooks();
   toast('Livros atualizados');
   return true;
+}
+
+/* Guarda a posição de um positionFormModal (r) nos livros marcados. Se a mesma posição já estiver salva,
+   usa a que existe (completando título e comentário vazios). Devolve { p, dup }. */
+function storePosition(r, src = null) {
+  const k = fkey(r.fen);
+  let p = state.positions.find(x => fkey(x.fen) === k);
+  const dup = !!p;
+  if (p) {
+    if (r.title && !p.title) p.title = r.title;
+    if (r.note && !p.note) p.note = r.note;
+  } else p = newPosition({ fen: r.fen, title: r.title, note: r.note, src });
+  for (const id of r.books || []) { const bk = state.books.find(x => x.id === id); if (bk && !bk.pos.includes(p.id)) bk.pos.push(p.id); }
+  if (r.newBook) newBook(r.newBook.name, r.newBook.color).pos.push(p.id);
+  savePositions(); saveBooks();
+  return { p, dup };
+}
+
+/* ---------- Editor de tabuleiro ----------
+   Monta uma posição peça a peça, dentro da janela "Adicionar posição":
+   - arraste peças da paleta para o tabuleiro, ou de uma casa para outra (soltar fora do tabuleiro tira a peça);
+   - ou escolha uma peça na paleta e clique nas casas (clicar de novo na mesma peça tira); "Apagar" tira com um clique;
+   - botão direito numa casa também tira a peça.
+   Só um rei de cada cor: pôr outro rei move o que já estava. Os roques só aparecem quando o rei e a torre estão
+   nas casas de origem. onChange(fen) é chamado a cada mudança. Devolve { set(fen), destroy() }. */
+const START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+const CASTLE_NEEDS = { K: ['e1', 'wK', 'h1', 'wR'], Q: ['e1', 'wK', 'a1', 'wR'], k: ['e8', 'bK', 'h8', 'bR'], q: ['e8', 'bK', 'a8', 'bR'] };
+const PIECE_NAME = { K: ['Rei', 0], Q: ['Dama', 1], R: ['Torre', 1], B: ['Bispo', 0], N: ['Cavalo', 0], P: ['Peão', 0] };
+const pieceLabel = p => { const [n, fem] = PIECE_NAME[p[1]]; return `${n} ${p[0] === 'w' ? (fem ? 'branca' : 'branco') : (fem ? 'preta' : 'preto')}`; };
+function boardEditor(box, fen, onChange) {
+  const st = { sq: {}, turn: 'w', off: new Set(), flip: false, tool: 'move', hover: null };
+  const canCastle = c => { const [k, kp, r, rp] = CASTLE_NEEDS[c]; return st.sq[k] === kp && st.sq[r] === rp; };
+  const toFen = () => {
+    const rows = [];
+    for (let r = 8; r >= 1; r--) {
+      let row = '', e = 0;
+      for (const f of FILES) {
+        const p = st.sq[f + r];
+        if (!p) { e++; continue; }
+        if (e) { row += e; e = 0; }
+        row += p[0] === 'w' ? p[1] : p[1].toLowerCase();
+      }
+      rows.push(row + (e || ''));
+    }
+    const cs = 'KQkq'.split('').filter(c => canCastle(c) && !st.off.has(c)).join('') || '-';
+    return `${rows.join('/')} ${st.turn} ${cs} - 0 1`;
+  };
+  const load = f => {
+    const [pl, turn = 'w', cs = '-'] = f.split(' ');
+    st.sq = {};
+    pl.split('/').forEach((row, i) => {
+      let fi = 0;
+      for (const ch of row) {
+        if (/\d/.test(ch)) { fi += +ch; continue; }
+        if (fi < 8) st.sq[FILES[fi] + (8 - i)] = (ch === ch.toUpperCase() ? 'w' : 'b') + ch.toUpperCase();
+        fi++;
+      }
+    });
+    st.turn = turn === 'b' ? 'b' : 'w';
+    st.off = new Set('KQkq'.split('').filter(c => !cs.includes(c)));
+  };
+  const put = (sq, p) => {
+    if (p[1] === 'K') for (const [s, q] of Object.entries(st.sq)) if (q === p) delete st.sq[s]; // um rei só
+    st.sq[sq] = p;
+  };
+  const palette = c => `<div class="ed-pal">${'KQRBNP'.split('').map(t => `<button type="button" class="ed-pc" data-pc="${c + t}" aria-pressed="${st.tool === c + t}" title="${pieceLabel(c + t)}" aria-label="${pieceLabel(c + t)}"><img src="${PIECES[c + t]}" alt="" draggable="false"></button>`).join('')}</div>`;
+  const boardHTML = () => boardSVG(toFen(), { coords: true, flip: st.flip, hover: st.hover });
+  const draw = () => {
+    box.innerHTML = `<div class="ed-left">
+        ${palette(st.flip ? 'w' : 'b')}
+        <div class="ed-board">${boardHTML()}</div>
+        ${palette(st.flip ? 'b' : 'w')}
+      </div>
+      <div class="ed-side">
+        <p class="ed-hint">${st.tool.length === 2 ? `Clique nas casas para pôr: <b>${pieceLabel(st.tool).toLowerCase()}</b>. Clique de novo na peça da paleta para parar.` : st.tool === 'erase' ? 'Clique numa peça para tirá-la.' : 'Arraste as peças da paleta para o tabuleiro, ou escolha uma e clique nas casas. Solte fora do tabuleiro para tirar.'}</p>
+        <div class="seg"><button type="button" data-tool="move" aria-pressed="${st.tool !== 'erase'}">Pôr e mover</button><button type="button" data-tool="erase" aria-pressed="${st.tool === 'erase'}">Apagar</button></div>
+        <div class="ed-group"><span class="label">Vez de jogar</span>
+          <div class="seg"><button type="button" data-turn="w" aria-pressed="${st.turn === 'w'}">Brancas</button><button type="button" data-turn="b" aria-pressed="${st.turn === 'b'}">Pretas</button></div></div>
+        <div class="ed-group"><span class="label">Roques ainda possíveis</span>
+          ${[['K', 'Brancas, lado do rei'], ['Q', 'Brancas, lado da dama'], ['k', 'Pretas, lado do rei'], ['q', 'Pretas, lado da dama']].map(([c, l]) => `<label class="ed-check${canCastle(c) ? '' : ' off'}"><input type="checkbox" data-castle="${c}"${canCastle(c) && !st.off.has(c) ? ' checked' : ''}${canCastle(c) ? '' : ' disabled'}><span>${l}</span></label>`).join('')}</div>
+        <div class="ed-btns">
+          <button type="button" class="btn btn-sm" data-ed="start">Posição inicial</button>
+          <button type="button" class="btn btn-sm" data-ed="clear" title="Tira todas as peças, menos os reis">Limpar</button>
+          <button type="button" class="btn btn-sm" data-ed="flip">${icon('flip')} Girar</button>
+        </div>
+      </div>`;
+  };
+  const drawBoard = () => { const b = $('.ed-board', box); if (b) b.innerHTML = boardHTML(); };
+  const changed = () => { draw(); onChange(toFen()); };
+
+  const sqAt = (x, y) => {
+    const svg = $('.ed-board svg', box);
+    if (!svg) return null;
+    const r = svg.getBoundingClientRect();
+    const c = Math.floor(((x - r.left) / r.width) * 8), w = Math.floor(((y - r.top) / r.height) * 8);
+    if (c < 0 || c > 7 || w < 0 || w > 7) return null;
+    return FILES[st.flip ? 7 - c : c] + (8 - (st.flip ? 7 - w : w));
+  };
+  const ac = new AbortController(), on = { signal: ac.signal };
+  let drag = null;
+  const dropGhost = () => { if (drag && drag.ghost) drag.ghost.remove(); };
+  box.addEventListener('pointerdown', e => {
+    if (e.button !== 0) return;
+    const pal = e.target.closest('.ed-pc'), onBoard = e.target.closest('.ed-board');
+    if (!pal && !onBoard) return;
+    const from = onBoard ? sqAt(e.clientX, e.clientY) : null;
+    drag = { x: e.clientX, y: e.clientY, from, piece: pal ? pal.dataset.pc : from && st.sq[from], pal: !!pal, moved: false };
+    e.preventDefault();
+  }, on);
+  window.addEventListener('pointermove', e => {
+    if (!drag || !drag.piece) return;
+    if (!drag.moved) {
+      if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 5) return;
+      drag.moved = true;
+      const svg = $('.ed-board svg', box), size = svg ? svg.getBoundingClientRect().width / 8 : 48;
+      drag.size = size;
+      drag.ghost = document.createElement('div');
+      drag.ghost.className = 'ed-ghost';
+      drag.ghost.style.width = drag.ghost.style.height = size + 'px';
+      drag.ghost.innerHTML = `<img src="${PIECES[drag.piece]}" alt="">`;
+      document.body.appendChild(drag.ghost);
+      if (drag.from) { delete st.sq[drag.from]; drawBoard(); } // a peça sai da casa enquanto é arrastada
+    }
+    drag.ghost.style.transform = `translate(${e.clientX - drag.size / 2}px, ${e.clientY - drag.size / 2}px)`;
+    const h = sqAt(e.clientX, e.clientY);
+    if (h !== st.hover) { st.hover = h; drawBoard(); }
+  }, on);
+  const end = (e, cancel) => {
+    if (!drag) return;
+    const d = drag;
+    dropGhost();
+    drag = null; st.hover = null;
+    if (d.moved) {
+      const to = cancel ? null : sqAt(e.clientX, e.clientY);
+      if (cancel && d.from) st.sq[d.from] = d.piece; // cancelado: volta para a casa
+      else if (to) put(to, d.piece); // soltou fora do tabuleiro: a peça sai
+      changed();
+      return;
+    }
+    if (d.pal) { st.tool = st.tool === d.piece ? 'move' : d.piece; draw(); return; } // clicar de novo desmarca
+    if (!d.from) return;
+    if (st.tool === 'erase') { if (st.sq[d.from]) { delete st.sq[d.from]; changed(); } }
+    else if (st.tool.length === 2) {
+      if (st.sq[d.from] === st.tool) delete st.sq[d.from]; else put(d.from, st.tool);
+      changed();
+    }
+  };
+  window.addEventListener('pointerup', e => end(e, false), on);
+  window.addEventListener('pointercancel', e => end(e, true), on);
+  box.addEventListener('contextmenu', e => {
+    if (!e.target.closest('.ed-board')) return;
+    e.preventDefault();
+    const s = sqAt(e.clientX, e.clientY);
+    if (s && st.sq[s]) { delete st.sq[s]; changed(); }
+  }, on);
+  box.addEventListener('click', e => {
+    const t = e.target.closest('[data-tool]');
+    if (t) { st.tool = t.dataset.tool; draw(); return; }
+    const tn = e.target.closest('[data-turn]');
+    if (tn) { if (st.turn !== tn.dataset.turn) { st.turn = tn.dataset.turn; changed(); } return; }
+    const b = e.target.closest('[data-ed]');
+    if (!b) return;
+    const a = b.dataset.ed;
+    if (a === 'start') { load(START_FEN); changed(); }
+    else if (a === 'clear') {
+      const k = c => Object.keys(st.sq).find(s => st.sq[s] === c + 'K') || (c === 'w' ? 'e1' : 'e8');
+      const wk = k('w'), bk = k('b');
+      st.sq = { [wk]: 'wK', [bk]: 'bK' }; st.off.clear();
+      changed();
+    } else if (a === 'flip') { st.flip = !st.flip; draw(); }
+  }, on);
+  box.addEventListener('change', e => {
+    const c = e.target.dataset.castle;
+    if (!c) return;
+    if (e.target.checked) st.off.delete(c); else st.off.add(c);
+    changed();
+  }, on);
+
+  load(fen);
+  draw();
+  return {
+    set: f => { load(f); draw(); },
+    destroy: () => { dropGhost(); drag = null; ac.abort(); },
+  };
+}
+
+/* Salvar, adicionar ou editar uma posição.
+   askFen: monta a posição no editor de tabuleiro (ou colando um FEN, que vai para o editor); fen: posição de partida.
+   Sem askFen a posição já é conhecida e aparece só a prévia.
+   showBooks: mostra os livros para marcar (books = os já marcados). Devolve { fen, title, note, books, newBook } ou null. */
+function positionFormModal({ title, fen = '', askFen = false, name = '', note = '', books = [], showBooks = true, confirm = 'Salvar' }) {
+  return new Promise(resolve => {
+    const root = $('#modal-root');
+    const preview = f => boardSVG(f, { coords: false, flip: f.split(' ')[1] === 'b' });
+    const HINT = 'Monte a posição no tabuleiro acima ou cole aqui o FEN de outro app (Lichess, Chess.com…).';
+    root.innerHTML = `<div class="modal-backdrop"><form class="modal modal-form pos-form${askFen ? ' has-editor' : ''}" role="dialog" aria-modal="true" aria-labelledby="modal-title" novalidate>
+      <div class="modal-text"><h2 id="modal-title">${esc(title)}</h2></div>
+      ${askFen ? '<div class="ed" id="pf-editor"></div>' : `<div class="pos-form-top">
+        <div class="pos-preview">${preview(fen)}</div>
+        <div class="pos-preview-side"><b>${esc(posTurn(fen))}</b><code class="pos-fen">${esc(fen)}</code></div>
+      </div>`}
+      ${askFen ? `<div class="field"><label class="label" for="pf-fen">FEN</label><textarea id="pf-fen" class="note-area mono" rows="2" spellcheck="false" autocomplete="off"></textarea><span class="help" id="pf-err">${HINT}</span></div>` : ''}
+      <div class="field"><label class="label" for="pf-title">Título <span class="faint">(opcional)</span></label><input id="pf-title" class="input" maxlength="80" placeholder="ex.: Mate em 3, Final de torre, O lance que não vi" value="${esc(name)}"></div>
+      <div class="field"><label class="label" for="pf-note">Comentário <span class="faint">(opcional)</span></label><textarea id="pf-note" class="note-area" rows="3" maxlength="2000" placeholder="O que estudar aqui? O plano, a ideia, o que você não viu…">${esc(note)}</textarea></div>
+      ${showBooks ? `<div class="field"><span class="label">Livros</span>
+        ${state.books.length ? `<div class="checklist">${state.books.map(b => `<label class="check-row"><input type="checkbox" data-b="${esc(b.id)}"${books.includes(b.id) ? ' checked' : ''}><span class="mini-book" style="--bk:${bookColor(b.color)}"></span><span><b>${esc(bookTitle(b))}</b></span></label>`).join('')}</div>` : ''}
+        <input id="pf-newbook" class="input" maxlength="60" placeholder="${state.books.length ? 'Ou crie um livro novo (opcional)' : 'Nome de um livro novo (opcional)'}">
+        <span class="help">A posição sempre fica na Coleção completa.</span></div>` : ''}
+      <div class="actions"><button type="submit" class="btn btn-primary">${esc(confirm)}</button><button type="button" class="btn" data-r="0">Cancelar</button></div>
+    </form></div>`;
+    let cur = fen, ed = null;
+    const close = v => { if (ed) ed.destroy(); root.innerHTML = ''; document.removeEventListener('keydown', onKey); resolve(v); };
+    const onKey = e => { if (e.key === 'Escape') close(null); };
+    document.addEventListener('keydown', onKey);
+    /* Confere o FEN do campo. fromEditor: o campo veio do editor (não precisa redesenhá-lo). */
+    const check = (strict = false, fromEditor = false) => {
+      const raw = $('#pf-fen').value, err = $('#pf-err');
+      const r = raw.trim() ? fenCheck(raw) : { error: strict ? 'Monte a posição no tabuleiro ou cole um FEN.' : null };
+      cur = r.fen || '';
+      if (cur && !fromEditor) ed.set(cur);
+      err.textContent = r.error || HINT;
+      err.classList.toggle('err', !!r.error);
+      return !!cur;
+    };
+    if (askFen) {
+      const start = fen || START_FEN;
+      $('#pf-fen').value = start;
+      ed = boardEditor($('#pf-editor'), start, f => { $('#pf-fen').value = f; check(false, true); });
+      check(false, true);
+      $('#pf-fen').addEventListener('input', () => check());
+    }
+    $('form', root).addEventListener('submit', e => {
+      e.preventDefault();
+      if (askFen && !check(true, true)) { $('#pf-err').scrollIntoView({ block: 'nearest' }); return; }
+      const out = { fen: cur, title: $('#pf-title').value.trim().slice(0, 80), note: $('#pf-note').value.trim().slice(0, 2000), books: $$('[data-b]', root).filter(x => x.checked).map(x => x.dataset.b) };
+      const nb = showBooks ? $('#pf-newbook').value.trim() : '';
+      if (nb) out.newBook = { name: nb, color: BOOK_COLORS[state.books.length % BOOK_COLORS.length][0] };
+      close(out);
+    });
+    // Fecha ao clicar fora, mas não quando o clique começou dentro (ex.: soltar uma peça fora do tabuleiro)
+    let downOut = false;
+    $('.modal-backdrop', root).addEventListener('pointerdown', e => { downOut = e.target.classList.contains('modal-backdrop'); });
+    $('.modal-backdrop', root).addEventListener('click', e => {
+      if ((downOut && e.target.classList.contains('modal-backdrop')) || e.target.closest('[data-r="0"]')) close(null);
+    });
+    if (!askFen) $('#pf-title').focus();
+  });
 }
 
 /* ---------- Foto da capa ----------
@@ -2065,11 +2504,11 @@ function checklistModal({ title, text, items, confirm = 'Salvar', allowNew = fal
     const root = $('#modal-root');
     root.innerHTML = `<div class="modal-backdrop"><form class="modal modal-form" role="dialog" aria-modal="true" aria-labelledby="modal-title">
       <div class="modal-text"><h2 id="modal-title">${esc(title)}</h2>${text ? `<p class="small muted">${esc(text)}</p>` : ''}</div>
-      ${items.length ? `<div class="checklist">${items.map((it, i) => `<label class="check-row">
+      ${items.length ? `<div class="checklist">${items.map((it, i) => it.head ? `<div class="check-head">${esc(it.head)}</div>` : `<label class="check-row">
         <input type="checkbox" data-i="${i}"${it.checked ? ' checked' : ''}>
         ${it.color ? `<span class="mini-book" style="--bk:${it.color}"></span>` : ''}
-        <span><b>${esc(it.label)}</b>${it.sub ? `<small>${esc(it.sub)}</small>` : ''}</span></label>`).join('')}</div>` : allowNew ? '<p class="small muted">Você ainda não tem livros temáticos. Crie o primeiro abaixo.</p>' : ''}
-      ${allowNew ? `<div class="field"><label class="label" for="nb-name">Novo livro (opcional)</label><input id="nb-name" class="input" maxlength="60" placeholder="Nome de um livro novo para esta partida"></div>` : ''}
+        <span><b>${esc(it.label)}</b>${it.sub ? `<small>${esc(it.sub)}</small>` : ''}</span></label>`).join('')}</div>` : allowNew ? '<p class="small muted">Você ainda não tem livros. Crie o primeiro abaixo.</p>' : ''}
+      ${allowNew ? `<div class="field"><label class="label" for="nb-name">Novo livro (opcional)</label><input id="nb-name" class="input" maxlength="60" placeholder="Nome de um livro novo"></div>` : ''}
       <div class="actions"><button type="submit" class="btn btn-primary">${esc(confirm)}</button><button type="button" class="btn" data-r="0">Cancelar</button></div>
     </form></div>`;
     const close = v => { root.innerHTML = ''; document.removeEventListener('keydown', onKey); resolve(v); };
@@ -2249,7 +2688,7 @@ function viewConfig(app) {
           <div class="seg" id="orient"><button type="button" data-o="white" aria-pressed="${s.orientation === 'white'}">Brancas embaixo</button><button type="button" data-o="mine" aria-pressed="${s.orientation === 'mine'}">Minha cor embaixo</button></div></div>
       </section>
       <section class="card stack"><h2>Dados</h2>
-        <p class="small muted">${state.games.length} partida${state.games.length === 1 ? '' : 's'} e ${state.books.length} livro${state.books.length === 1 ? '' : 's'} temático${state.books.length === 1 ? '' : 's'} salvos neste navegador${last ? ' · última análise em ' + new Date(last.createdAt).toLocaleDateString('pt-BR', { day: '2-digit', month: 'short', year: 'numeric' }) : ''}</p>
+        <p class="small muted">${plural(state.games.length, 'partida', 'partidas')}, ${plural(state.positions.length, 'posição', 'posições')} e ${plural(state.books.length, 'livro', 'livros')} salvos neste navegador${last ? ' · última análise em ' + new Date(last.createdAt).toLocaleDateString('pt-BR', { day: '2-digit', month: 'short', year: 'numeric' }) : ''}</p>
         <div id="backup-panel"></div>
         <hr class="divider">
         <div class="row"><button class="btn" id="export">Exportar base (JSON)</button><label class="btn" for="import">Importar base</label><input type="file" id="import" accept=".json,application/json" hidden></div>
@@ -2298,7 +2737,7 @@ function viewConfig(app) {
   };
   applyTheme(s);
   mark();
-  $('#export').addEventListener('click', () => downloadFile('livros-de-partidas.json', exportBase(), 'application/json'));
+  $('#export').addEventListener('click', () => downloadFile('livros-xadrez.json', exportBase(), 'application/json'));
   $('#import').addEventListener('change', async e => {
     const f = e.target.files[0];
     e.target.value = '';
@@ -2307,16 +2746,30 @@ function viewConfig(app) {
       const data = JSON.parse(await f.text());
       const games = Array.isArray(data) ? data : data && Array.isArray(data.games) ? data.games : [];
       const list = games.filter(r => r && r.id && r.pgn && Array.isArray(r.evals) && r.headers);
-      if (!list.length) throw new Error('vazio');
+      const plist = data && Array.isArray(data.positions) ? data.positions.filter(p => p && p.id && typeof p.fen === 'string') : [];
+      if (!list.length && !plist.length) throw new Error('vazio');
       for (const r of list) { try { r.summary = summaryOf(analyzeRecord(r)); r.sv = SUMMARY_VERSION; } catch (err) { continue; } saveGame(r); }
+      // Posições: as que já existem (mesmo id ou mesma posição) não se repetem
+      let np = 0;
+      const posMap = {};
+      for (const p of plist) {
+        const ok = fenCheck(p.fen);
+        if (!ok.fen) continue;
+        const same = state.positions.find(x => x.id === p.id) || state.positions.find(x => fkey(x.fen) === fkey(ok.fen));
+        if (same) { posMap[p.id] = same.id; continue; }
+        state.positions.push({ id: p.id, fen: ok.fen, title: String(p.title || '').slice(0, 80), note: String(p.note || '').slice(0, 2000), createdAt: p.createdAt || Date.now(), ...(p.src && typeof p.src === 'object' ? { src: p.src } : {}) });
+        posMap[p.id] = p.id; np++;
+      }
+      savePositions();
       // Livros: junta com os que já existem (mesmo id ou mesmo nome)
       let nb = 0;
       for (const b of (data && Array.isArray(data.books) ? data.books : [])) {
         if (!b || typeof b.name !== 'string' || !Array.isArray(b.ids)) continue;
         const ids = b.ids.filter(id => state.games.some(g => g.id === id));
+        const pos = (Array.isArray(b.pos) ? b.pos : []).map(x => posMap[x]).filter(Boolean);
         const cur = state.books.find(x => x.id === b.id) || (b.name ? state.books.find(x => x.name.toLowerCase() === String(b.name).toLowerCase()) : null);
-        if (cur) { cur.ids = [...new Set([...cur.ids, ...ids])]; if (!cur.cover && isCoverData(b.cover)) cur.cover = b.cover; }
-        else { state.books.push({ id: b.id || 'b' + Date.now().toString(36) + nb, name: String(b.name).slice(0, 60), color: BOOK_COLORS.some(x => x[0] === b.color) ? b.color : 'verde', ids, createdAt: b.createdAt || Date.now(), ...(isCoverData(b.cover) ? { cover: b.cover } : {}) }); nb++; }
+        if (cur) { cur.ids = [...new Set([...cur.ids, ...ids])]; cur.pos = [...new Set([...cur.pos, ...pos])]; if (!cur.cover && isCoverData(b.cover)) cur.cover = b.cover; }
+        else { state.books.push({ id: b.id || 'b' + Date.now().toString(36) + nb, name: String(b.name).slice(0, 60), color: BOOK_COLORS.some(x => x[0] === b.color) ? b.color : 'verde', ids, pos, createdAt: b.createdAt || Date.now(), ...(isCoverData(b.cover) ? { cover: b.cover } : {}) }); nb++; }
       }
       saveBooks();
       let cfg = false;
@@ -2326,16 +2779,17 @@ function viewConfig(app) {
         state.ui.cfgDraft = null; state.ui.statsUser = null;
         saveSettings(); cfg = true;
       }
-      toast(`${list.length} partida(s) importada(s)${nb ? ` e ${nb} livro(s)` : ''}${cfg ? ' com as configurações' : ''}`);
+      toast(`Importado: ${[list.length ? plural(list.length, 'partida', 'partidas') : '', np ? plural(np, 'posição', 'posições') : '', nb ? plural(nb, 'livro', 'livros') : ''].filter(Boolean).join(', ')}${cfg ? ' e as configurações' : ''}`);
       render();
     } catch (err) { toast('Arquivo inválido: use um JSON exportado por este app.'); }
   });
   $('#wipe').addEventListener('click', async () => {
-    const ok = await confirmModal({ title: 'Apagar todas as partidas?', text: `As ${state.games.length} partidas salvas neste navegador serão removidas (os livros ficam, vazios). Exporte a base antes se quiser guardar uma cópia. Essa ação não pode ser desfeita.`, confirm: 'Apagar tudo' });
+    const ok = await confirmModal({ title: 'Apagar todas as partidas?', text: `As ${state.games.length} partidas salvas neste navegador serão removidas (os livros e as posições salvas ficam). Exporte a base antes se quiser guardar uma cópia. Essa ação não pode ser desfeita.`, confirm: 'Apagar tudo' });
     if (!ok) return;
     state.games = [];
     for (const b of state.books) b.ids = [];
-    saveGames(); saveBooks();
+    for (const p of state.positions) if (p.src) delete p.src.gid;
+    saveGames(); saveBooks(); savePositions();
     analysisCache.clear();
     toast('Todas as partidas foram apagadas');
     render();

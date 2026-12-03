@@ -75,7 +75,7 @@ function idbDel(key) {
 /* ---------- Cópia ---------- */
 const backupSnapshot = savedAt => ({
   app: 'analisador-xadrez', version: 3, savedAt,
-  games: state.games, books: state.books, settings: state.settings,
+  games: state.games, books: state.books, positions: state.positions, settings: state.settings,
 });
 const backupNotify = () => { for (const f of backup.listeners) { try { f(); } catch (e) { /* tela já saiu */ } } };
 
@@ -208,17 +208,23 @@ async function backupInit() {
     const ids = new Set(fromSnap.map(r => r.id));
     state.games = fromSnap.concat(state.games.filter(r => !ids.has(r.id)));
     state.books = (snap.books || []).filter(b => b && b.id && typeof b.name === 'string' && Array.isArray(b.ids));
+    for (const b of state.books) if (!Array.isArray(b.pos)) b.pos = [];
+    if (Array.isArray(snap.positions)) {
+      const fromSnapP = snap.positions.filter(p => p && p.id && typeof p.fen === 'string');
+      const pids = new Set(fromSnapP.map(p => p.id));
+      state.positions = fromSnapP.concat(state.positions.filter(p => !pids.has(p.id)));
+    }
     if (snap.settings) state.settings = { ...state.settings, ...snap.settings };
     backup.savedAt = snap.savedAt;
     restored = true;
     // devolve ao localStorage o que couber
-    store.set('xa-games', state.games); store.set('xa-books', state.books); store.set('xa-settings', state.settings);
+    store.set('xa-games', state.games); store.set('xa-books', state.books); store.set('xa-positions', state.positions); store.set('xa-settings', state.settings);
   } else if (snap) backup.savedAt = snap.savedAt;
   backup.inited = true;
 
   // Primeira vez: já faz a cópia. Nas outras, sincroniza logo depois de abrir
   // (o localStorage pode ter mudado por uma aba antiga, sem backup).
-  if (!snap) { if (state.games.length || state.books.length) await backupFlush(); }
+  if (!snap) { if (state.games.length || state.books.length || state.positions.length) await backupFlush(); }
   else if (!restored) backup.timer = setTimeout(backupFlush, BACKUP_DELAY);
   backupBanner();
   if (state.games.length) backupPersist();

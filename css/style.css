@@ -1107,6 +1107,72 @@ body.dragging, body.dragging * { cursor: grabbing !important; }
   .toc-item:hover .toc-res { opacity: 1; }
 }
 .ob-empty { display: grid; justify-items: center; gap: var(--sp-2); padding: 56px var(--sp-4); text-align: center; font: var(--t-body) var(--font-body); }
+.ob-empty .row { justify-content: center; }
+/* Índice com partidas e posições: um título para cada lista */
+.toc-sec { display: flex; align-items: baseline; gap: var(--sp-2); padding: 0 var(--sp-3); font: var(--t-headline) var(--font-body); letter-spacing: var(--ls-body); }
+.toc-sec span { font-weight: 500; color: var(--label-3); font-variant-numeric: tabular-nums; }
+.toc + .toc-sec { margin-top: var(--sp-4); }
+/* Posições no livro: miniatura do tabuleiro, título e comentário */
+.pos-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: var(--sp-4); }
+.pos-item { position: relative; display: grid; align-content: start; gap: var(--sp-2); padding: var(--sp-2); border-radius: var(--r-lg); cursor: pointer; }
+.pos-item:hover, .pos-item:focus-visible { background: var(--fill-4); outline: none; }
+.pos-thumb .board { box-shadow: var(--shadow-1); border-radius: var(--r-sm); }
+.pos-main { display: grid; gap: 2px; min-width: 0; padding: 0 2px; }
+.pos-title { font: 600 15px/20px var(--font-body); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pos-title.untitled { color: var(--label-2); }
+.pos-note { font: var(--t-footnote) var(--font-body); color: var(--label-2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.pos-acts { position: absolute; z-index: 1; top: calc(var(--sp-2) + 6px); right: calc(var(--sp-2) + 6px); left: calc(var(--sp-2) + 6px); display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; opacity: 0; pointer-events: none; transition: opacity var(--dur-fast); }
+.pos-acts .btn { box-shadow: var(--shadow-2); }
+.pos-item:hover .pos-acts, .pos-item:focus-within .pos-acts { opacity: 1; pointer-events: auto; }
+@media (hover: none) {
+  .pos-acts { position: static; opacity: 1; pointer-events: auto; justify-content: flex-start; }
+  .pos-acts .btn { box-shadow: none; }
+}
+/* Página de uma posição: cartão com título, comentário, origem e FEN */
+.pos-card { display: grid; gap: var(--sp-2); background: var(--bg-elevated); border-radius: var(--r-xl); padding: var(--sp-3) var(--sp-4); box-shadow: var(--shadow-1); }
+.pos-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-3); }
+.pos-card-head > div { display: grid; gap: 2px; min-width: 0; }
+.pos-card h2 { font: var(--t-title-3, 600 20px/25px) var(--font-display); overflow-wrap: anywhere; }
+.pos-card h2.untitled { color: var(--label-2); }
+.pos-card a { color: var(--tint); }
+.pos-fen, .mono { font: 12px/18px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; overflow-wrap: anywhere; }
+.pos-fen { display: block; padding: 6px 10px; border-radius: var(--r-sm); background: var(--fill-4); color: var(--label-2); user-select: all; }
+/* Janela de salvar / adicionar posição */
+.modal.pos-form { width: min(420px, 100%); max-height: calc(100vh - 32px); overflow: auto; }
+.pos-form-top { display: grid; grid-template-columns: 132px minmax(0, 1fr); gap: var(--sp-4); align-items: center; padding-left: var(--sp-4); }
+.pos-preview { width: 132px; aspect-ratio: 1; }
+.pos-preview .board { border-radius: var(--r-sm); box-shadow: var(--shadow-1); }
+.pos-preview-empty { display: grid; place-items: center; width: 100%; height: 100%; border-radius: var(--r-sm); background: var(--fill-3); color: var(--label-3); }
+.pos-preview-empty .icon { width: 36px; height: 36px; }
+.pos-preview-side { display: grid; gap: var(--sp-2); min-width: 0; font: var(--t-subhead) var(--font-body); }
+.pos-form .help.err { color: var(--destructive); }
+.pos-form .checklist { margin: 0; }
+/* Editor de tabuleiro (Adicionar posição) */
+.modal.pos-form.has-editor { width: min(660px, 100%); }
+.ed { display: grid; grid-template-columns: minmax(0, 340px) minmax(0, 1fr); gap: var(--sp-4); align-items: start; padding-left: var(--sp-2); }
+.ed-left { display: grid; gap: 6px; }
+.ed-board .board { border-radius: var(--r-sm); box-shadow: var(--shadow-1); cursor: pointer; touch-action: none; }
+.ed-pal { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; padding: 4px; border-radius: var(--r-md); background: var(--fill-4); }
+.ed-pc { display: grid; place-items: center; aspect-ratio: 1; padding: 2px; border: 0; border-radius: var(--r-sm); background: none; cursor: grab; touch-action: none; transition: background var(--dur-fast), transform var(--dur-fast); }
+.ed-pc img { width: 100%; height: 100%; pointer-events: none; }
+.ed-pc:hover { background: var(--fill-3); }
+.ed-pc[aria-pressed="true"] { background: var(--tint); box-shadow: 0 0 0 2px var(--bg-elevated) inset; }
+.ed-pc:active { transform: scale(.92); }
+.ed-side { display: grid; gap: var(--sp-4); align-content: start; min-width: 0; }
+.ed-side .seg button { flex: 1; }
+.ed-group { display: grid; gap: var(--sp-2); }
+.ed-hint { font: var(--t-footnote) var(--font-body); color: var(--label-2); }
+.ed-check { display: flex; align-items: center; gap: 8px; font: var(--t-subhead) var(--font-body); cursor: pointer; }
+.ed-check input { width: 16px; height: 16px; accent-color: var(--tint); }
+.ed-check.off { color: var(--label-3); cursor: default; }
+.ed-btns { display: flex; flex-wrap: wrap; gap: 6px; }
+.ed-btns .icon { width: 16px; height: 16px; }
+.ed-ghost { position: fixed; left: 0; top: 0; z-index: 300; pointer-events: none; will-change: transform; filter: drop-shadow(0 6px 10px rgba(0, 0, 0, .3)); }
+.ed-ghost img { width: 100%; height: 100%; transform: scale(1.1); }
+@media (max-width: 620px) {
+  .ed { grid-template-columns: minmax(0, 1fr); padding-left: 0; }
+}
+.check-head { padding: 10px 12px 2px; font: var(--t-footnote) var(--font-body); font-weight: 600; color: var(--label-2); }
 
 /* Formulários em janela (novo livro, escolher livros) */
 .modal-form { display: grid; gap: var(--sp-4); }

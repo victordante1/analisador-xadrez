@@ -5,10 +5,10 @@ Site para analisar partidas de xadrez direto no navegador, com o Stockfish. Feit
 - Busque as partidas de qualquer jogador no Lichess ou no Chess.com e escolha quais analisar, ou cole um PGN / envie um arquivo
 - Veja a classificação de cada lance, a precisão de cada jogador e o gráfico de avaliação
 - Teste outros lances no tabuleiro com o Stockfish analisando ao vivo
-- Organize as partidas em livros por tema (todas ficam também em Todas as partidas)
+- Organize partidas e posições em livros por tema (tudo fica também na Coleção completa); salve uma posição direto do tabuleiro ou colando um FEN
 - Comente os lances com as suas palavras e guarde as suas impressões da partida junto com a análise
 - Desenhe setas e marque casas com o botão direito
-- Livro de partidas, estatísticas, dark mode e light mode
+- Livros, estatísticas, dark mode e light mode
 - Backup automático: cópia no banco do navegador e, no Chrome/Edge, num arquivo numa pasta do seu computador
 
 ## Como usar
