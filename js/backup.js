@@ -204,17 +204,16 @@ async function backupInit() {
   const lsAt = +(localStorage.getItem('xa-saved-at') || 0);
   if (snap && Array.isArray(snap.games) && snap.savedAt > lsAt) {
     // Partidas que só existem no localStorage (gravadas por uma aba antiga, sem backup) também ficam
-    const fromSnap = snap.games.filter(r => r && r.id && r.pgn && Array.isArray(r.evals));
+    const fromSnap = snap.games.map(cleanGame).filter(Boolean); // cleanGame e os outros: js/app.js
     const ids = new Set(fromSnap.map(r => r.id));
     state.games = fromSnap.concat(state.games.filter(r => !ids.has(r.id)));
-    state.books = (snap.books || []).filter(b => b && b.id && typeof b.name === 'string' && Array.isArray(b.ids));
-    for (const b of state.books) { if (!Array.isArray(b.pos)) b.pos = []; if (!Array.isArray(b.folders)) b.folders = []; }
+    state.books = arr(snap.books).map(cleanBook).filter(Boolean);
     if (Array.isArray(snap.positions)) {
-      const fromSnapP = snap.positions.filter(p => p && p.id && typeof p.fen === 'string');
+      const fromSnapP = snap.positions.map(cleanPosition).filter(Boolean);
       const pids = new Set(fromSnapP.map(p => p.id));
       state.positions = fromSnapP.concat(state.positions.filter(p => !pids.has(p.id)));
     }
-    if (snap.settings) state.settings = { ...state.settings, ...snap.settings };
+    if (snap.settings) state.settings = cleanSettings(snap.settings, state.settings);
     backup.savedAt = snap.savedAt;
     restored = true;
     // devolve ao localStorage o que couber

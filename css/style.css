@@ -687,8 +687,12 @@ a.tab { text-decoration: none; }
 .mv sup.s-blunder { color: var(--c-blunder); }
 .mv.on sup[class] { color: #fff; }
 
-.playback { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); padding-top: var(--sp-1); }
-.playback .ctrls, .playback .tools { display: flex; gap: 6px; }
+/* Os botões nunca encolhem (antes ficavam achatados no painel estreito). Controles e ferramentas cabem numa linha
+   a partir de ~550px; se faltar espaço, as ferramentas descem para a linha de baixo. */
+.playback { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-3); padding-top: var(--sp-1); }
+.playback .ctrls { display: flex; gap: 4px; }
+.playback .tools { display: flex; gap: 0; } /* ícones sem fundo: o próprio botão já dá o respiro */
+.playback .ctrl, .playback .tool { flex: none; }
 .ctrl { width: var(--tap); height: var(--tap); border: 0; border-radius: 50%; background: var(--fill-2); display: grid; place-items: center; color: var(--label); transition: background var(--dur-fast), transform var(--dur) var(--ease-spring); }
 .ctrl:hover { background: var(--fill-1); }
 .ctrl:active { transform: scale(.92); }
@@ -731,7 +735,7 @@ th:first-child, td:first-child { padding-left: var(--sp-6); }
 th:last-child, td:last-child { padding-right: var(--sp-6); }
 td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 tr.clickable { cursor: pointer; }
-tr.clickable:hover td { background: var(--fill-4); }
+tr.clickable:hover td, tr.clickable:focus-visible td { background: var(--fill-4); }
 .note { display: flex; align-items: center; gap: var(--sp-2); margin-top: var(--sp-4); font: var(--t-footnote) var(--font-body); color: var(--label-2); }
 .empty { display: grid; justify-items: center; gap: var(--sp-3); padding: var(--sp-12) var(--sp-6); text-align: center; color: var(--label-2); background: var(--bg-elevated); border-radius: var(--r-xl); box-shadow: var(--shadow-1); }
 .empty h3 { color: var(--label); font: var(--t-title-3) var(--font-display); }
@@ -869,6 +873,12 @@ tr.clickable:hover td { background: var(--fill-4); }
 }
 @media (max-width: 600px) {
   body.game-page .playback { bottom: calc(var(--sp-4) + 60px + var(--sp-2)); }
+}
+/* Celular: uma linha para os controles e outra para as ferramentas, cada uma ocupando a largura toda */
+@media (max-width: 680px) {
+  .playback { row-gap: 4px; }
+  .playback .ctrls, .playback .tools { flex: 1 0 100%; justify-content: space-between; gap: 2px; }
+  body.game-page .playback { border-radius: var(--r-xl); }
 }
 
 /* ---------- Transições entre páginas ----------

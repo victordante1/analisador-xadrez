@@ -76,6 +76,73 @@ const BOARD_THEMES = [['normal', 'Normal', '#ebe4cc', '#4f8b5d'], ['claro', 'Cla
 const engineOf = r => (r && r.engine ? ENGINE_LABEL[r.engine] || r.engine : 'Stockfish 10');
 const DEFAULTS = { username: '', lichess: '', chesscom: '', depth: 12, arrow: true, evalbar: true, theme: 'normal', coords: true, orientation: 'mine', appearance: 'dark', live: true, sound: 'all', volume: 70 };
 
+/* ---------- Dados de fora ----------
+   Partidas, livros, posições e configurações também chegam de bases importadas (JSON), do backup e do
+   próprio localStorage. Antes de entrar no estado, cada registro é conferido: campo com tipo errado é
+   corrigido ou descartado, para que nada vindo de um arquivo vire HTML na tela nem quebre as telas. */
+const isObj = v => v != null && typeof v === 'object' && !Array.isArray(v);
+const arr = v => (Array.isArray(v) ? v : []);
+const okId = v => typeof v === 'string' && /^[\w-]{1,80}$/.test(v); // ids do app: letras, números, - e _
+/* Foto de capa: só JPEG, PNG ou WebP em base64 (sem nada depois), até ~1,5 MB */
+const isCoverData = v => typeof v === 'string' && v.length < 1.5e6 && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(v);
+const numIn = (v, lo, hi) => typeof v === 'number' && v >= lo && v <= hi;
+function cleanGame(r) {
+  if (!isObj(r) || !okId(r.id) || typeof r.pgn !== 'string' || !Array.isArray(r.evals)) return null;
+  r.headers = Object.fromEntries(Object.entries(isObj(r.headers) ? r.headers : {})
+    .filter(([, v]) => typeof v === 'string' || typeof v === 'number').map(([k, v]) => [k, String(v)]));
+  if (r.depth !== undefined) { if (numIn(+r.depth, 1, 99)) r.depth = Math.round(+r.depth); else delete r.depth; }
+  for (const k of ['engine', 'opening', 'impressions']) if (r[k] !== undefined && typeof r[k] !== 'string') delete r[k];
+  if (r.side !== undefined && !['w', 'b', 'both'].includes(r.side)) delete r.side;
+  if (r.seal !== undefined && !/^[PBNRQK]$/.test(r.seal)) delete r.seal;
+  if (r.createdAt !== undefined && !numIn(r.createdAt, 0, 1e14)) delete r.createdAt;
+  if (r.notes !== undefined) r.notes = Object.fromEntries(Object.entries(isObj(r.notes) ? r.notes : {}).filter(([k, v]) => /^\d+$/.test(k) && typeof v === 'string'));
+  if (r.summary !== undefined && !isObj(r.summary)) { delete r.summary; delete r.sv; }
+  return r;
+}
+function cleanBook(b) {
+  if (!isObj(b) || !okId(b.id) || typeof b.name !== 'string' || !Array.isArray(b.ids)) return null;
+  b.name = b.name.slice(0, 60);
+  b.ids = b.ids.filter(okId);
+  b.pos = arr(b.pos).filter(okId); // livros antigos não tinham posições nem pastas
+  b.folders = arr(b.folders).filter(f => isObj(f) && okId(f.id) && typeof f.name === 'string' && Array.isArray(f.ids))
+    .map(f => ({ id: f.id, name: f.name.slice(0, 60), ids: f.ids.filter(okId), ...(f.closed ? { closed: true } : {}) }));
+  if (b.cover !== undefined && !isCoverData(b.cover)) delete b.cover;
+  if (b.createdAt !== undefined && !numIn(b.createdAt, 0, 1e14)) delete b.createdAt;
+  return b;
+}
+function cleanPosition(p) {
+  if (!isObj(p) || !okId(p.id) || typeof p.fen !== 'string') return null;
+  p.title = typeof p.title === 'string' ? p.title.slice(0, 80) : '';
+  p.note = typeof p.note === 'string' ? p.note.slice(0, 2000) : '';
+  if (isObj(p.src)) {
+    const s = p.src, src = {};
+    if (okId(s.gid)) src.gid = s.gid;
+    if (Number.isInteger(s.ply) && s.ply >= 0) src.ply = s.ply;
+    if (typeof s.game === 'string') src.game = s.game.slice(0, 200);
+    if (typeof s.after === 'string') src.after = s.after.slice(0, 40);
+    if (s.var === true) src.var = true;
+    p.src = src;
+  } else delete p.src;
+  if (p.createdAt !== undefined && !numIn(p.createdAt, 0, 1e14)) delete p.createdAt;
+  return p;
+}
+/* Configurações: parte de base (as atuais ou as padrão) e só aceita de src os valores válidos. */
+function cleanSettings(src, base = DEFAULTS) {
+  const s = { ...DEFAULTS, ...base };
+  if (!isObj(src)) return s;
+  for (const k of ['username', 'lichess', 'chesscom']) if (typeof src[k] === 'string') s[k] = src[k].trim().slice(0, 80);
+  for (const k of ['arrow', 'evalbar', 'coords', 'live']) if (typeof src[k] === 'boolean') s[k] = src[k];
+  const pick = (k, list) => { if (list.includes(src[k])) s[k] = src[k]; };
+  pick('theme', BOARD_THEMES.map(t => t[0])); // temas antigos (azuis), que não existem mais, ficam no Normal
+  pick('orientation', ['mine', 'white']);
+  pick('appearance', ['dark', 'light', 'auto']);
+  pick('sound', ['all', 'pieces', 'off']);
+  pick('botLevel', BOT_LEVELS.map(l => l.id));
+  if (numIn(src.depth, 1, 30)) s.depth = Math.round(src.depth);
+  if (numIn(src.volume, 0, 100)) s.volume = Math.round(src.volume);
+  return s;
+}
+
 function fmtDuration(s) {
   if (!isFinite(s)) return '—';
   if (s < 60) return `≈ ${Math.max(1, Math.round(s))} s`;
@@ -135,10 +202,35 @@ function choiceModal({ title, text, actions, focus = 0 }) {
   });
 }
 
+/* Janelas (#modal-root): enquanto uma está aberta, Tab e Shift+Tab circulam só dentro dela; ao fechar,
+   o foco volta para onde estava antes (o botão que abriu a janela), se ele ainda estiver na tela. */
+(() => {
+  const root = $('#modal-root');
+  let lastOutside = null;
+  document.addEventListener('focusin', e => { if (!root.contains(e.target)) lastOutside = e.target; });
+  // O clique (do mouse, ou Enter/Espaço num botão) chega antes do handler que abre a janela
+  document.addEventListener('click', e => {
+    const el = !root.contains(e.target) && e.target.closest && e.target.closest('button, a[href], input, select, textarea, [tabindex]');
+    if (el) lastOutside = el;
+  }, true);
+  new MutationObserver(() => {
+    if (root.children.length) return;
+    const a = document.activeElement;
+    if (lastOutside && lastOutside.isConnected && (!a || a === document.body)) lastOutside.focus({ preventScroll: true });
+  }).observe(root, { childList: true });
+  document.addEventListener('keydown', e => {
+    if (e.key !== 'Tab' || !root.children.length) return;
+    const items = $$('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])', root).filter(el => !el.disabled && el.offsetParent !== null);
+    if (!items.length) return;
+    const first = items[0], last = items[items.length - 1], a = document.activeElement;
+    if (e.shiftKey ? a === first || !root.contains(a) : a === last || !root.contains(a)) { e.preventDefault(); (e.shiftKey ? last : first).focus(); }
+  });
+})();
+
 /* ---------- Estado ---------- */
 const state = {
-  games: store.get('xa-games', []).filter(r => r && r.id && r.pgn && Array.isArray(r.evals)),
-  settings: { ...DEFAULTS, ...store.get('xa-settings', {}) },
+  games: arr(store.get('xa-games', [])).map(cleanGame).filter(Boolean),
+  settings: cleanSettings(store.get('xa-settings', {})),
   ui: { novaTab: 'buscar', pgnText: '', depth: null, side: 'both', q: '', statsUser: null, cfgDraft: null },
 };
 /* ---------- Livros ----------
@@ -147,11 +239,11 @@ const state = {
 const ALL_BOOK = 'todas';
 const BOOK_COLORS = [['verde', 'Verde', '#2f6e40'], ['vinho', 'Vinho', '#7a2638'], ['marinho', 'Azul-marinho', '#26406b'], ['couro', 'Couro', '#7c4a24'], ['grafite', 'Grafite', '#34383a'], ['mostarda', 'Mostarda', '#9a7419']];
 const bookColor = c => (BOOK_COLORS.find(x => x[0] === c) || BOOK_COLORS[0])[2];
-state.books = store.get('xa-books', []).filter(b => b && b.id && typeof b.name === 'string' && Array.isArray(b.ids));
+state.books = arr(store.get('xa-books', [])).map(cleanBook).filter(Boolean);
 /* O nome é opcional: sem nome, a capa fica só com a foto (ou a cor), como a capa de um livro de verdade.
    Fora da capa (listas, títulos, avisos) aparece "Livro sem título". */
 const bookTitle = b => b.name || 'Livro sem título';
-for (const b of state.books) { if (!Array.isArray(b.pos)) b.pos = []; if (!Array.isArray(b.folders)) b.folders = []; } // livros antigos
+
 /* Pastas: dentro de um livro temático, as partidas podem ficar em pastas (temas).
    b.folders = [{ id, name, ids: [ids das partidas], closed? }]; uma partida fica em no máximo uma pasta do livro,
    e as que não estão em nenhuma aparecem em "Sem pasta". closed guarda se a pasta está recolhida. */
@@ -174,7 +266,7 @@ const SEAL_PATH = {
 };
 const sealSVG = (s, cls = 'seal-ic') => `<svg class="${cls}" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">${SEAL_PATH[s]}</svg>`;
 const sealHTML = s => (SEAL_PATH[s] ? `<span class="seal seal-${s}" title="Selo: ${SEAL_NAME[s]}" aria-label="Selo: ${SEAL_NAME[s]}">${sealSVG(s)}</span>` : '');
-const bookById = id => (id === ALL_BOOK ? { id: ALL_BOOK, name: 'Coleção completa', color: 'verde', all: true, ids: [], pos: [] } : state.books.find(b => b.id === id) || null);
+const bookById = id => (id === ALL_BOOK ? { id: ALL_BOOK, name: 'Coleção completa', color: 'verde', all: true, ids: [], pos: [], folders: [] } : state.books.find(b => b.id === id) || null);
 const bookGames = b => (b.all ? sortedGames() : sortedGames().filter(g => b.ids.includes(g.id)));
 const booksOf = gid => state.books.filter(b => b.ids.includes(gid));
 const bookPositions = b => (b.all ? sortedPositions() : sortedPositions().filter(p => b.pos.includes(p.id)));
@@ -190,7 +282,7 @@ function bookCount(b) {
    state.positions = [{ id, fen, title, note, createdAt, src? }] em 'xa-positions'.
    src diz de onde a posição saiu: { gid, ply, game: 'Brancas × Pretas', after: '23. Cf3', var } (gid só de partidas salvas).
    Entram pelo botão "Salvar posição" do tabuleiro de análise ou colando um FEN ("Adicionar posição"). */
-state.positions = store.get('xa-positions', []).filter(p => p && p.id && typeof p.fen === 'string');
+state.positions = arr(store.get('xa-positions', [])).map(cleanPosition).filter(Boolean);
 const savePositions = () => store.set('xa-positions', state.positions);
 const sortedPositions = () => [...state.positions].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
 const posTitle = p => p.title || (p.src && p.src.game) || 'Posição sem título';
@@ -257,10 +349,6 @@ function refreshSummaries() {
   }
   if (changed) saveGames();
 }
-// Temas antigos (azuis) que não existem mais viram o Normal
-if (!BOARD_THEMES.some(t => t[0] === state.settings.theme)) state.settings.theme = 'normal';
-if (!['all', 'pieces', 'off'].includes(state.settings.sound)) state.settings.sound = 'all';
-if (!(state.settings.volume >= 0 && state.settings.volume <= 100)) state.settings.volume = 70;
 const saveSettings = () => { store.set('xa-settings', state.settings); applyTheme(); };
 /* Sons: nas configurações, a prévia usa o rascunho; no resto do app, o que está salvo */
 Sfx.setPrefs(() => state.ui.cfgDraft || state.settings);
@@ -387,8 +475,8 @@ async function startJob(pgns, depth, side, bookId = null) {
         id: 'g' + hashStr([headers.White, headers.Black, headers.Date, g.moves.map(m => m.lan).join(' ')].join('|')),
         pgn: pgns[gi], headers, opening: g.opening, depth, engine: engine.kind, side, evals, createdAt: Date.now(),
       };
-      rec.summary = summaryOf(analyzeRecord(rec));
-      rec.sv = SUMMARY_VERSION;
+      // Se a classificação falhar, a partida é salva mesmo assim (as avaliações valem); o resumo é refeito ao abrir o app
+      try { rec.summary = summaryOf(analyzeRecord(rec)); rec.sv = SUMMARY_VERSION; } catch (e) { /* sem resumo por enquanto */ }
       Object.assign(job.steps, { classify: 'done', save: 'cur' });
       saveGame(rec);
       const bk = bookId && bookById(bookId);
@@ -398,7 +486,10 @@ async function startJob(pgns, depth, side, bookId = null) {
       notify();
     }
   } catch (e) {
-    job.error = 'Não foi possível carregar o motor Stockfish. Ele vem da internet (unpkg/cdnjs): confira a conexão e tente de novo.';
+    // Sem motor: falhou o carregamento. Com motor: ele parou no meio (as partidas já concluídas ficaram salvas).
+    job.error = engine
+      ? `O motor parou no meio da análise.${job.savedIds.length ? ' As partidas já concluídas ficaram salvas.' : ''} Tente de novo; se repetir, use uma profundidade menor.`
+      : 'Não foi possível carregar o motor Stockfish. Ele vem da internet (unpkg/cdnjs): confira a conexão e tente de novo.';
     if (engine) engine.terminate();
     engine = null;
   }
@@ -439,7 +530,8 @@ function notify(force) {
 function parseRoute() {
   const h = location.hash.replace(/^#\/?/, '');
   const [path, qs] = h.split('?');
-  const parts = path.split('/').filter(Boolean).map(decodeURIComponent);
+  // Um "%" solto no endereço (ex.: link colado pela metade) não pode derrubar a navegação
+  const parts = path.split('/').filter(Boolean).map(p => { try { return decodeURIComponent(p); } catch (e) { return p; } });
   return { name: parts[0] || 'home', parts, params: new URLSearchParams(qs || '') };
 }
 const NAV_OF = { home: 'home', nova: 'home', analisando: 'home', partidas: 'book', partida: 'book', posicao: 'book', estatisticas: 'stats', config: 'settings' };
@@ -530,6 +622,12 @@ function startReplay({ rec, a }) {
   const flip = state.settings.orientation === 'mine' && mineBlack;
   const STEP = 1100, HOLD_END = 3200, HOLD_START = 1400;
   let ply = 0, timer = 0, stopped = false;
+  // Com "reduzir movimento" no sistema, a recapitulação não anda sozinha: mostra a posição final
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    const box = $('#home-board');
+    if (box) box.innerHTML = boardSVG(g.fens[n], { flip, last: g.moves[n - 1], coords: state.settings.coords });
+    return;
+  }
   const draw = animate => {
     const box = $('#home-board');
     if (!box) return;
@@ -664,9 +762,12 @@ function viewNova(app, route) {
     if (msg) toast(msg);
   };
   const readFiles = async files => {
-    let t = '';
-    for (const f of files) t += (t ? '\n\n' : '') + (await f.text()).trim();
-    if (t) addText(t, `${files.length} arquivo(s) carregado(s)`);
+    let t = '', bad = 0;
+    for (const f of files) {
+      try { t += (t ? '\n\n' : '') + (await f.text()).trim(); } catch (e) { bad++; }
+    }
+    if (t) addText(t, `${files.length - bad} arquivo(s) carregado(s)${bad ? `; ${bad} não pôde ser lido` : ''}`);
+    else if (bad) toast('Não foi possível ler o arquivo.');
   };
 
   setTab(u.novaTab);
@@ -1057,7 +1158,7 @@ function viewPartida(app, route) {
   if (tab === 'revisao') {
     content.innerHTML = `
       <div class="cur-moves" id="rv-cur"></div>
-      ${posMode ? '<div class="pos-card" id="pos-card"></div>' : `<div class="opening-line">${icon('info')}<span>${esc(g.opening)}${g.bookLen ? ` · teoria até o lance ${Math.ceil(g.bookLen / 2)}` : ''}${rec.depth ? ` · profundidade ${rec.depth}` : ''} · ${esc(engineOf(rec))}</span></div>`}
+      ${posMode ? '<div class="pos-card" id="pos-card"></div>' : `<div class="opening-line">${icon('info')}<span>${esc(g.opening)}${g.bookLen ? ` · teoria até o lance ${Math.ceil(g.bookLen / 2)}` : ''}${rec.depth ? ` · profundidade ${esc(rec.depth)}` : ''} · ${esc(engineOf(rec))}</span></div>`}
       <div class="live" id="rv-live">
         <div class="live-head"><span class="live-dot" id="live-dot"></span><h3 id="live-name">Stockfish ao vivo</h3><span class="small muted num" id="live-depth"></span>
           <label class="switch"><input type="checkbox" id="live-toggle"${state.settings.live !== false ? ' checked' : ''} aria-label="Stockfish ao vivo"><span></span></label></div>
@@ -2058,7 +2159,7 @@ function detailsHTML(rec, a) {
       <div id="rv-chart"></div>
       <div class="legend"><span><i class="mk mk-inacc"></i>Imprecisão ?!</span><span><i class="mk mk-mistake"></i>Erro ?</span><span><i class="mk mk-blunder"></i>Erro grave ??</span><span class="faint">Clique ou arraste no gráfico para navegar</span></div>
     </div>
-    <div class="game-title"><b>${esc(nameOf(h, 'w'))} × ${esc(nameOf(h, 'b'))}</b><span>${esc(h.Result || '*')} · ${esc(g.opening)}${h.Event && h.Event !== '?' ? ' · ' + esc(h.Event) : ''}${h.Date && !/\?/.test(h.Date) ? ' · ' + esc(fmtDate(h.Date)) : ''}${rec.depth ? ' · profundidade ' + rec.depth : ''} · analisada com ${esc(engineOf(rec))}</span></div>
+    <div class="game-title"><b>${esc(nameOf(h, 'w'))} × ${esc(nameOf(h, 'b'))}</b><span>${esc(h.Result || '*')} · ${esc(g.opening)}${h.Event && h.Event !== '?' ? ' · ' + esc(h.Event) : ''}${h.Date && !/\?/.test(h.Date) ? ' · ' + esc(fmtDate(h.Date)) : ''}${rec.depth ? ' · profundidade ' + esc(rec.depth) : ''} · analisada com ${esc(engineOf(rec))}</span></div>
     <div class="sum-grid">${card('w')}${card('b')}</div>
     <div class="card stack" style="padding:16px;gap:10px">
       <div class="between"><h3 style="font-size:15px">Precisão por fase</h3><span class="legend"><span><i class="swatch w"></i>Brancas</span><span><i class="swatch b"></i>Pretas</span></span></div>
@@ -2085,7 +2186,7 @@ function bookCoverHTML(b, tag = 'a') {
   const cnt = bookCount(b);
   const attrs = tag === 'a' ? ` href="#/partidas/${esc(b.id)}" aria-label="${esc(bookTitle(b))}, ${esc(cnt)}"` : ' aria-hidden="true"';
   return `<${tag} class="bk"${attrs} style="--bk:${bookColor(b.color)}">
-    <span class="bk-cover${b.cover ? ' has-photo' : ''}${b.name ? '' : ' no-title'}"${b.cover ? ` style="background-image:url('${b.cover}')"` : ''}>${b.name ? `<span class="bk-title">${esc(b.name)}</span>${icon('pawn', 'bk-icon')}` : ''}</span>
+    <span class="bk-cover${b.cover ? ' has-photo' : ''}${b.name ? '' : ' no-title'}"${isCoverData(b.cover) ? ` style="background-image:url('${esc(b.cover)}')"` : ''}>${b.name ? `<span class="bk-title">${esc(b.name)}</span>${icon('pawn', 'bk-icon')}` : ''}</span>
     ${tag === 'a' ? `<span class="bk-name${b.name ? '' : ' untitled'}">${esc(bookTitle(b))}</span><span class="bk-sub">${esc(cnt)}</span>` : ''}
   </${tag}>`;
 }
@@ -2181,11 +2282,11 @@ function viewLivro(app, route, id) {
     const item = r => {
       const h = r.headers, s = r.summary || {}, others = booksOf(r.id).filter(x => x.id !== b.id);
       const noted = r.impressions || (r.notes && Object.keys(r.notes).length);
-      return `<li class="toc-item" data-open="${esc(r.id)}"${b.all ? '' : ` draggable="true" data-drag="${esc(r.id)}"`}>
+      return `<li class="toc-item" data-open="${esc(r.id)}" tabindex="0" aria-label="${esc(`${h.White || 'Brancas'} × ${h.Black || 'Pretas'}, ${h.Result || '*'}`)}"${b.all ? '' : ` draggable="true" data-drag="${esc(r.id)}"`}>
         <span class="toc-n">${games.indexOf(r) + 1}</span>
         <div class="toc-main">
           <div class="toc-line">${sealHTML(r.seal)}<span class="toc-players">${who(h.White)} × ${who(h.Black)}</span><span class="toc-res">${esc(h.Result || '*')}</span></div>
-          <div class="toc-sub">${esc(r.opening)}${h.Date && !/\?/.test(h.Date) ? ' · ' + esc(fmtDate(h.Date)) : ''} · precisão ${fmt1(s.w && s.w.acc)} / ${fmt1(s.b && s.b.acc)} · ${esc(engineOf(r))}${r.depth ? ', prof. ' + r.depth : ''}${noted ? ' · <span class="toc-noted">com comentários</span>' : ''}</div>
+          <div class="toc-sub">${esc(r.opening)}${h.Date && !/\?/.test(h.Date) ? ' · ' + esc(fmtDate(h.Date)) : ''} · precisão ${fmt1(s.w && s.w.acc)} / ${fmt1(s.b && s.b.acc)} · ${esc(engineOf(r))}${r.depth ? ', prof. ' + esc(r.depth) : ''}${noted ? ' · <span class="toc-noted">com comentários</span>' : ''}</div>
           ${b.all && others.length ? `<div class="toc-books">${others.map(x => `<span class="chip" style="--bk:${bookColor(x.color)}">${esc(bookTitle(x))}</span>`).join('')}</div>` : ''}
         </div>
         <div class="toc-acts">
@@ -2264,6 +2365,7 @@ function viewLivro(app, route, id) {
   };
   page.addEventListener('keydown', e => {
     if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[data-open-pos]')) { e.preventDefault(); location.hash = '#/posicao/' + e.target.dataset.openPos; }
+    if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[data-open]')) { e.preventDefault(); location.hash = '#/partida/' + e.target.dataset.open; }
     if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[data-fold-toggle]')) { e.preventDefault(); toggleFolder(e.target.dataset.foldToggle); }
   });
   // Arrastar uma partida para uma pasta (ou para "Sem pasta")
@@ -2779,7 +2881,7 @@ function renderCover(img, px = 50, py = 50) {
   ctx.drawImage(img, (COVER_W - w) * px / 100, (COVER_H - h) * py / 100, w, h);
   return c.toDataURL('image/jpeg', 0.82);
 }
-const isCoverData = v => typeof v === 'string' && /^data:image\/(jpeg|png|webp);base64,/.test(v) && v.length < 1.5e6;
+
 
 /* Nome, cor e foto da capa de um livro. Devolve { name, color, cover } ou null (cover: data URL ou null). */
 function bookFormModal({ title, name = '', color = 'verde', cover = null, confirm = 'Salvar' }) {
@@ -2959,6 +3061,7 @@ function viewEstatisticas(app) {
   $('#apply').addEventListener('click', apply);
   $('#me').addEventListener('keydown', e => { if (e.key === 'Enter') apply(); });
   $('#stats').addEventListener('click', e => { const r = e.target.closest('[data-q]'); if (r) location.hash = '#/partidas/todas?q=' + encodeURIComponent(r.dataset.q); });
+  $('#stats').addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[data-q]')) { e.preventDefault(); e.target.click(); } });
   renderStats();
 }
 function renderStats() {
@@ -3009,7 +3112,7 @@ function renderStats() {
     <div class="tbl-card">
       <div class="tbl-head"><div><h2>Aberturas</h2><span class="small muted">Desempenho agregado por abertura · clique para ver as partidas</span></div></div>
       <div class="tbl-scroll"><table><thead><tr><th>Abertura</th><th class="n">Jogos</th><th class="n">Aproveitamento</th><th class="n">Precisão</th></tr></thead>
-      <tbody>${opRows.map(([k, o]) => `<tr class="clickable" data-q="${esc(k)}"><td>${esc(k)}</td><td class="n">${o.ids.size}</td><td class="n">${o.score.length ? Math.round(mean(o.score) * 100) + '%' : '—'}</td><td class="n">${o.acc.length ? mean(o.acc).toFixed(1) + '%' : '—'}</td></tr>`).join('')}</tbody></table></div>
+      <tbody>${opRows.map(([k, o]) => `<tr class="clickable" data-q="${esc(k)}" tabindex="0" aria-label="${esc(k)}: ver as partidas"><td>${esc(k)}</td><td class="n">${o.ids.size}</td><td class="n">${o.score.length ? Math.round(mean(o.score) * 100) + '%' : '—'}</td><td class="n">${o.acc.length ? mean(o.acc).toFixed(1) + '%' : '—'}</td></tr>`).join('')}</tbody></table></div>
     </div>`;
 }
 
@@ -3057,8 +3160,8 @@ function viewConfig(app) {
       <section class="card stack"><h2>Sons</h2>
         <div class="seg" id="sound" role="group" aria-label="Sons">${[['all', 'Todos'], ['pieces', 'Só peças'], ['off', 'Desligados']].map(([v, l]) => `<button type="button" data-snd="${v}" aria-pressed="${s.sound === v}">${l}</button>`).join('')}</div>
         <p class="small muted">Só cliques, sem notas: toque de madeira nos lances, com ritmo e força diferentes em captura, roque, xeque e mate. "Todos" inclui cliques suaves nos botões.</p>
-        <div class="field"><label class="label" for="c-vol">Volume <span class="muted" id="c-vol-n">${s.volume}%</span></label>
-          <div class="vol-row"><input type="range" id="c-vol" class="range" style="--p:${s.volume}%" data-k="volume" min="0" max="100" step="5" value="${s.volume}"${s.sound === 'off' ? ' disabled' : ''}>
+        <div class="field"><label class="label" for="c-vol">Volume <span class="muted" id="c-vol-n">${+s.volume}%</span></label>
+          <div class="vol-row"><input type="range" id="c-vol" class="range" style="--p:${+s.volume}%" data-k="volume" min="0" max="100" step="5" value="${+s.volume}"${s.sound === 'off' ? ' disabled' : ''}>
           <button type="button" class="btn btn-soft btn-sm" id="snd-test">Ouvir</button></div></div>
       </section>
       <section class="card stack"><h2>Motor de análise</h2>
@@ -3148,10 +3251,25 @@ function viewConfig(app) {
     try {
       const data = JSON.parse(await f.text());
       const games = Array.isArray(data) ? data : data && Array.isArray(data.games) ? data.games : [];
-      const list = games.filter(r => r && r.id && r.pgn && Array.isArray(r.evals) && r.headers);
-      const plist = data && Array.isArray(data.positions) ? data.positions.filter(p => p && p.id && typeof p.fen === 'string') : [];
+      const list = games.filter(r => isObj(r) && isObj(r.headers)).map(cleanGame).filter(Boolean);
+      const plist = data && Array.isArray(data.positions) ? data.positions.map(cleanPosition).filter(Boolean) : [];
       if (!list.length && !plist.length) throw new Error('vazio');
-      for (const r of list) { try { r.summary = summaryOf(analyzeRecord(r)); r.sv = SUMMARY_VERSION; } catch (err) { continue; } saveGame(r); }
+      // Partidas: grava tudo de uma vez no fim (gravar uma a uma deixava bases grandes lentas).
+      // Se a partida já existe aqui, os comentários, as impressões e o selo que só existem aqui não se perdem.
+      const byId = new Map(state.games.map(g => [g.id, g]));
+      let ng = 0;
+      for (const r of list) {
+        try { r.summary = summaryOf(analyzeRecord(r)); r.sv = SUMMARY_VERSION; } catch (err) { continue; }
+        const cur = byId.get(r.id);
+        if (cur) {
+          const notes = { ...(cur.notes || {}), ...(r.notes || {}) };
+          if (Object.keys(notes).length) r.notes = notes;
+          if (!r.impressions && cur.impressions) r.impressions = cur.impressions;
+          if (!r.seal && cur.seal) r.seal = cur.seal;
+        }
+        byId.set(r.id, r); ng++;
+      }
+      if (ng) { state.games = [...byId.values()]; analysisCache.clear(); saveGames(); }
       // Posições: as que já existem (mesmo id ou mesma posição) não se repetem
       let np = 0;
       const posMap = {};
@@ -3160,34 +3278,31 @@ function viewConfig(app) {
         if (!ok.fen) continue;
         const same = state.positions.find(x => x.id === p.id) || state.positions.find(x => fkey(x.fen) === fkey(ok.fen));
         if (same) { posMap[p.id] = same.id; continue; }
-        state.positions.push({ id: p.id, fen: ok.fen, title: String(p.title || '').slice(0, 80), note: String(p.note || '').slice(0, 2000), createdAt: p.createdAt || Date.now(), ...(p.src && typeof p.src === 'object' ? { src: p.src } : {}) });
+        state.positions.push({ id: p.id, fen: ok.fen, title: p.title, note: p.note, createdAt: p.createdAt || Date.now(), ...(p.src ? { src: p.src } : {}) });
         posMap[p.id] = p.id; np++;
       }
       savePositions();
       // Livros: junta com os que já existem (mesmo id ou mesmo nome)
       let nb = 0;
-      for (const b of (data && Array.isArray(data.books) ? data.books : [])) {
-        if (!b || typeof b.name !== 'string' || !Array.isArray(b.ids)) continue;
+      for (const b of (data && Array.isArray(data.books) ? data.books.map(cleanBook).filter(Boolean) : [])) {
         const ids = b.ids.filter(id => state.games.some(g => g.id === id));
-        const pos = (Array.isArray(b.pos) ? b.pos : []).map(x => posMap[x]).filter(Boolean);
-        const cur = state.books.find(x => x.id === b.id) || (b.name ? state.books.find(x => x.name.toLowerCase() === String(b.name).toLowerCase()) : null);
-        const folders = (Array.isArray(b.folders) ? b.folders : []).filter(f => f && f.id && typeof f.name === 'string' && Array.isArray(f.ids))
-          .map(f => ({ id: f.id, name: f.name.slice(0, 60), ids: f.ids.filter(id => ids.includes(id)), ...(f.closed ? { closed: true } : {}) }));
+        const pos = b.pos.map(x => posMap[x]).filter(Boolean);
+        const cur = state.books.find(x => x.id === b.id) || (b.name ? state.books.find(x => x.name.toLowerCase() === b.name.toLowerCase()) : null);
+        const folders = b.folders.map(f => ({ ...f, ids: f.ids.filter(id => ids.includes(id)) }));
         if (cur) {
           cur.ids = [...new Set([...cur.ids, ...ids])]; cur.pos = [...new Set([...cur.pos, ...pos])]; if (!cur.cover && isCoverData(b.cover)) cur.cover = b.cover;
           for (const f of folders) if (!cur.folders.some(x => x.id === f.id)) cur.folders.push(f);
         }
-        else { state.books.push({ id: b.id || 'b' + Date.now().toString(36) + nb, name: String(b.name).slice(0, 60), color: BOOK_COLORS.some(x => x[0] === b.color) ? b.color : 'verde', ids, pos, folders, createdAt: b.createdAt || Date.now(), ...(isCoverData(b.cover) ? { cover: b.cover } : {}) }); nb++; }
+        else { state.books.push({ id: b.id, name: b.name, color: BOOK_COLORS.some(x => x[0] === b.color) ? b.color : 'verde', ids, pos, folders, createdAt: b.createdAt || Date.now(), ...(b.cover ? { cover: b.cover } : {}) }); nb++; }
       }
       saveBooks();
       let cfg = false;
-      if (data && data.settings && typeof data.settings === 'object' && !myNames().length) {
-        Object.assign(state.settings, data.settings);
-        if (!BOARD_THEMES.some(t => t[0] === state.settings.theme)) state.settings.theme = 'normal';
+      if (data && isObj(data.settings) && !myNames().length) {
+        Object.assign(state.settings, cleanSettings(data.settings, state.settings));
         state.ui.cfgDraft = null; state.ui.statsUser = null;
         saveSettings(); cfg = true;
       }
-      toast(`Importado: ${[list.length ? plural(list.length, 'partida', 'partidas') : '', np ? plural(np, 'posição', 'posições') : '', nb ? plural(nb, 'livro', 'livros') : ''].filter(Boolean).join(', ')}${cfg ? ' e as configurações' : ''}`);
+      toast(`Importado: ${[ng ? plural(ng, 'partida', 'partidas') : '', np ? plural(np, 'posição', 'posições') : '', nb ? plural(nb, 'livro', 'livros') : ''].filter(Boolean).join(', ')}${cfg ? ' e as configurações' : ''}`);
       render();
     } catch (err) { toast('Arquivo inválido: use um JSON exportado por este app.'); }
   });

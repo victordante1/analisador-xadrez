@@ -159,6 +159,8 @@ Em três lugares, para o progresso não se perder (`js/backup.js`):
 
 Para recuperar tudo num navegador novo ou depois de limpar os dados: **Configurações → Importar base** com o arquivo de backup (traz partidas, livros e, se você ainda não tiver configurado seus nomes, as configurações).
 
+Importar não apaga nada: uma partida que já existe é atualizada com a do arquivo, mas os comentários, as impressões e o selo que só existem aqui continuam. Cada registro do arquivo é conferido antes de entrar (tipos, ids, foto da capa, configurações); o que não estiver no formato que o próprio app exporta é descartado, para que um arquivo de outra pessoa não consiga pôr código na página.
+
 ## Design system
 
 O visual segue o sistema da Apple (HIG e kit iOS 26 "Liquid Glass"), em verde e creme, as cores do tabuleiro de vinil de torneio (o do Fischer):
