@@ -7,6 +7,7 @@ Site para analisar partidas de xadrez direto no navegador, com o Stockfish. Feit
 - Teste outros lances no tabuleiro com o Stockfish analisando ao vivo
 - Continue a partida contra o computador a partir de qualquer posição, em cinco níveis, e depois analise os lances
 - Organize partidas e posições em livros por tema (tudo fica também na Coleção completa); salve uma posição direto do tabuleiro ou colando um FEN
+- Revise um livro como um jogo: responda qual é o melhor lance nos momentos-chave das partidas e nas posições dele, com pontos, dicas e sequência de acertos
 - Comente os lances com as suas palavras e guarde as suas impressões da partida junto com a análise
 - Desenhe setas e marque casas com o botão direito
 - Sons minimalistas para os lances e a interface, sintetizados no navegador (dá para trocar o volume ou desligar)

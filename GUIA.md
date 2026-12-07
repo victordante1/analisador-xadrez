@@ -74,6 +74,16 @@ O site sempre tenta o **Stockfish 19 completo** (rede neural grande, ~95 MB, vem
 - Ficam em `b.folders` (`[{ id, name, ids, closed? }]`) e em `rec.seal` (`P`, `B`, `N`, `R`, `Q` ou `K`); entram no backup e na base exportada.
 - Ao abrir uma partida ela começa sempre no primeiro lance; trocar entre Revisão e Detalhes mantém o lance.
 
+## Revisão do livro
+
+Na folha de rosto de qualquer livro, **Revisar livro** (`#/revisao/<id>`, código em `js/revisao.js`) abre um jogo de perguntas: o tabuleiro mostra uma posição e você joga o lance que acha melhor (clicando ou arrastando).
+
+- **De onde vêm as perguntas:** dos erros e erros graves das partidas do livro ("Qual era o melhor lance?", na posição antes do erro, e "Como punir o erro?", na posição logo depois) e das posições salvas no livro. No máximo 4 por partida, as dos erros que mais custaram.
+- **Correção:** vale o lance do Stockfish. Outro lance também vale se o motor confirmar que ele perde menos de 3 pontos de chance de vitória ("Também vale!"). As posições salvas são calculadas na hora (profundidade 16).
+- **Pontos:** 100 por acerto, 50 com **Dica** (marca a peça que deve se mexer), +10 por acerto seguido (até +50). **Não sei, mostrar** pula a pergunta.
+- Escolha 5, 10, 20 ou todas as perguntas. No fim aparecem acertos, pontos, maior sequência e recorde, com links para cada lance na partida.
+- O progresso fica em `xa-revisao` (recorde, última rodada e perguntas erradas). As erradas voltam primeiro na rodada seguinte, e dá para refazer só elas.
+
 ## Seus comentários
 
 - Na **Revisão**, abaixo do veredito, **Comentar** abre um campo para escrever sobre o lance exibido. **Salvar** (ou Ctrl+Enter) guarda; lances com comentário ganham um ponto no histórico.

@@ -7,6 +7,7 @@
      #/partida/:id      Revisão da partida   (#/partida/:id/detalhes = aba Detalhes)
      #/partidas         Livros (partidas e posições)
      #/posicao/<id>     Uma posição salva
+     #/revisao/<livro>  Revisão do livro: perguntas sobre o melhor lance (js/revisao.js)
      #/estatisticas     Estatísticas
      #/config           Configurações
    ========================================================= */
@@ -47,6 +48,11 @@ const ICON = {
   last: '<path d="M18 5v14M6 6l7 6-7 6"/>',
   review: '<path d="M12 3l7 3v6c0 4-3 7-7 9-4-2-7-5-7-9V6z"/><path d="m9 12 2 2 4-4"/>',
   book: '<path d="M5 5.5A2.5 2.5 0 0 1 7.5 3H19v15H7.5A2.5 2.5 0 0 0 5 20.5z"/><path d="M5 20.5A2.5 2.5 0 0 1 7.5 18H19v3H7.5"/>',
+  target: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="1" fill="currentColor"/>',
+  bolt: '<path d="M13 2.5 5 13.5h6.2L10.5 21.5 19 10.2h-6.3z"/>',
+  bulb: '<path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.6 10.8c.6.5 1 1.2 1.1 2V16h5v-.2c.1-.8.5-1.5 1.1-2A6 6 0 0 0 12 3z"/>',
+  check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
+  close: '<path d="M6.5 6.5 17.5 17.5M17.5 6.5 6.5 17.5"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   bookmark: '<path d="M6.5 3.5h11v17l-5.5-4-5.5 4z"/>',
   folder: '<path d="M3.5 6.5a2 2 0 0 1 2-2h4l2 2.5h7a2 2 0 0 1 2 2v8.5a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/>',
@@ -534,9 +540,9 @@ function parseRoute() {
   const parts = path.split('/').filter(Boolean).map(p => { try { return decodeURIComponent(p); } catch (e) { return p; } });
   return { name: parts[0] || 'home', parts, params: new URLSearchParams(qs || '') };
 }
-const NAV_OF = { home: 'home', nova: 'home', analisando: 'home', partidas: 'book', partida: 'book', posicao: 'book', estatisticas: 'stats', config: 'settings' };
+const NAV_OF = { home: 'home', nova: 'home', analisando: 'home', partidas: 'book', partida: 'book', posicao: 'book', revisao: 'book', estatisticas: 'stats', config: 'settings' };
 /* Profundidade dentro de cada aba: decide se a transição avança ou volta. */
-const DEPTH_OF = { home: 0, nova: 1, analisando: 2, partidas: 0, partida: 1, posicao: 1, estatisticas: 0, config: 0 };
+const DEPTH_OF = { home: 0, nova: 1, analisando: 2, partidas: 0, partida: 1, posicao: 1, revisao: 1, estatisticas: 0, config: 0 };
 let cleanup = null, lastRouteKey = '', lastSubKey = '', lastRoute = null;
 
 function render() {
@@ -558,7 +564,7 @@ function render() {
   // Ao entrar numa partida (vindo de outra tela ou de outra partida) começa sempre do primeiro lance.
   // Trocar entre Revisão e Detalhes da mesma partida mantém o lance.
   if (board && !(lastRoute === name && lastRouteKey === r.parts.slice(0, 2).join('/'))) rv.id = null;
-  const views = { home: viewHome, nova: viewNova, analisando: viewAnalisando, partida: viewPartida, posicao: viewPartida, partidas: viewPartidas, estatisticas: viewEstatisticas, config: viewConfig };
+  const views = { home: viewHome, nova: viewNova, analisando: viewAnalisando, partida: viewPartida, posicao: viewPartida, revisao: viewRevisao, partidas: viewPartidas, estatisticas: viewEstatisticas, config: viewConfig };
   views[name](app, r);
 
   // Transição: só quando a página muda, não quando a mesma tela se redesenha.
@@ -2252,6 +2258,7 @@ function viewLivro(app, route, id) {
           ${b.all ? fact('Livros', pad2(state.books.length)) : fact('Criado em', esc(new Date(b.createdAt || Date.now()).toLocaleDateString('pt-BR')))}
         </dl>
         <div class="ob-actions">
+          <a class="btn btn-sm btn-review" href="#/revisao/${esc(encodeURIComponent(b.id))}">${icon('target')} Revisar livro</a>
           <a class="btn btn-primary btn-sm" href="#/nova${b.all ? '' : '?livro=' + encodeURIComponent(b.id)}">${icon('plus')} Analisar partida${b.all ? '' : ' para este livro'}</a>
           <button type="button" class="btn btn-sm" data-act="add-pos">${icon('plus')} Adicionar posição</button>
           ${b.all ? '<button type="button" class="btn btn-sm" data-act="copy">' + icon('copy') + ' Copiar base (JSON)</button>'
