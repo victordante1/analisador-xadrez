@@ -2,7 +2,7 @@
 
 Site para analisar partidas de xadrez direto no navegador, com o Stockfish. Feito em HTML, CSS e JavaScript puro, sem build.
 
-- Busque as partidas de qualquer jogador no Lichess ou no Chess.com e escolha quais analisar, ou cole um PGN / envie um arquivo
+- Busque as partidas de qualquer jogador no Lichess ou no Chess.com e escolha quais analisar, cole um PGN / envie um arquivo, ou faça os lances da partida no tabuleiro
 - Veja a classificação de cada lance, a precisão de cada jogador e o gráfico de avaliação
 - Teste outros lances no tabuleiro com o Stockfish analisando ao vivo
 - Continue a partida contra o computador a partir de qualquer posição, em cinco níveis, e depois analise os lances

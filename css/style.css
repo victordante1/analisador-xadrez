@@ -1476,3 +1476,18 @@ body.auth-page .navbar { display: none; }
 .eng-pop .opt { padding: var(--sp-2) 0; cursor: pointer; }
 .eng-pop .opt + .opt { border-top: 1px solid var(--separator); }
 .eng-pop .opt b { font: var(--t-subhead) var(--font-body); font-weight: 600; color: var(--label); }
+
+/* ---------- Fazer os lances (Nova análise e #/tabuleiro) ---------- */
+.entry-pane { display: grid; grid-template-columns: 148px minmax(0, 1fr); align-items: center; gap: var(--sp-4) var(--sp-6); }
+.entry-pane .row { grid-column: 1 / -1; }
+.entry-pane-art { width: 148px; border-radius: var(--r-md); overflow: hidden; box-shadow: var(--shadow-1); }
+.entry-pane-art svg { display: block; width: 100%; height: auto; }
+.entry-pane h2 { font: var(--t-title-3) var(--font-display); letter-spacing: var(--ls-title-3); }
+.entry-names { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-3); }
+.entry-actions { flex-wrap: wrap; }
+.entry-actions [data-entry="go"] { flex: 1 1 100%; }
+@media (max-width: 560px) {
+  .entry-pane { grid-template-columns: minmax(0, 1fr); }
+  .entry-pane-art { width: 120px; }
+  .entry-names { grid-template-columns: minmax(0, 1fr); }
+}

@@ -87,6 +87,15 @@ Na folha de rosto de qualquer livro, **Revisar livro** (`#/revisao/<id>`, códig
 - Escolha 5, 10, 20 ou todas as perguntas. No fim aparecem acertos, pontos, maior sequência e recorde, com links para cada lance na partida.
 - O progresso fica em `xa-revisao` (recorde, última rodada e perguntas erradas). As erradas voltam primeiro na rodada seguinte, e dá para refazer só elas.
 
+## Fazer os lances no tabuleiro
+
+Em **Nova análise → Fazer os lances** (ou `#/tabuleiro`), dá para analisar uma partida sem PGN, jogada num tabuleiro de verdade: você reproduz os lances das brancas e das pretas no mesmo tabuleiro da análise (clique ou arraste, com promoção e sons) e toca em **Analisar**.
+
+- Enquanto você faz os lances, nada do motor aparece: sem barra, seta, notas ou Stockfish ao vivo.
+- **Desfazer** tira o último lance. Para corrigir um lance do meio, volte com ← (ou clicando no lance) e jogue outro no lugar: os lances depois dele saem.
+- Os nomes, o resultado (ou "Pelo tabuleiro", que reconhece xeque-mate e empate) e o seu lado vão para o PGN (`entryPGN()`). A profundidade e o livro vêm da Configuração da análise da Nova análise; o botão **Analisar** de lá também funciona nessa aba.
+- O rascunho fica salvo no aparelho (`xa-entry`): dá para sair, recarregar ou fechar o navegador e continuar depois. Ele é apagado ao analisar ou em **Começar de novo**.
+
 ## Análise sem motor e o que aparece na análise
 
 No alto do painel da direita (nas abas Revisão e Detalhes) fica a chave **Análise sem motor** e o menu **Exibir** (`engineView()` em `js/app.js`).

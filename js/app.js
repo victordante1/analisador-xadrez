@@ -3,6 +3,7 @@
    Rotas (hash):
      #/                 Início
      #/nova             Nova análise (importar PGN)
+     #/tabuleiro        Nova análise fazendo os lances da partida no tabuleiro
      #/analisando       Progresso da análise
      #/partida/:id      Revisão da partida   (#/partida/:id/detalhes = aba Detalhes)
      #/partidas         Livros (partidas e posições)
@@ -542,9 +543,9 @@ function parseRoute() {
   const parts = path.split('/').filter(Boolean).map(p => { try { return decodeURIComponent(p); } catch (e) { return p; } });
   return { name: parts[0] || 'home', parts, params: new URLSearchParams(qs || '') };
 }
-const NAV_OF = { home: 'home', nova: 'home', analisando: 'home', partidas: 'book', partida: 'book', posicao: 'book', revisao: 'book', estatisticas: 'stats', config: 'settings' };
+const NAV_OF = { home: 'home', nova: 'home', tabuleiro: 'home', analisando: 'home', partidas: 'book', partida: 'book', posicao: 'book', revisao: 'book', estatisticas: 'stats', config: 'settings' };
 /* Profundidade dentro de cada aba: decide se a transição avança ou volta. */
-const DEPTH_OF = { home: 0, nova: 1, analisando: 2, partidas: 0, partida: 1, posicao: 1, revisao: 1, estatisticas: 0, config: 0 };
+const DEPTH_OF = { home: 0, nova: 1, tabuleiro: 2, analisando: 2, partidas: 0, partida: 1, posicao: 1, revisao: 1, estatisticas: 0, config: 0 };
 let cleanup = null, lastRouteKey = '', lastSubKey = '', lastRoute = null;
 
 function render() {
@@ -578,7 +579,7 @@ function render() {
   // Ao entrar numa partida (vindo de outra tela ou de outra partida) começa sempre do primeiro lance.
   // Trocar entre Revisão e Detalhes da mesma partida mantém o lance.
   if (board && !(lastRoute === name && lastRouteKey === r.parts.slice(0, 2).join('/'))) rv.id = null;
-  const views = { home: viewHome, nova: viewNova, analisando: viewAnalisando, partida: viewPartida, posicao: viewPartida, revisao: viewRevisao, partidas: viewPartidas, estatisticas: viewEstatisticas, config: viewConfig };
+  const views = { home: viewHome, nova: viewNova, tabuleiro: viewPartida, analisando: viewAnalisando, partida: viewPartida, posicao: viewPartida, revisao: viewRevisao, partidas: viewPartidas, estatisticas: viewEstatisticas, config: viewConfig };
   views[name](app, r);
 
   // Transição: só quando a página muda, não quando a mesma tela se redesenha.
@@ -692,16 +693,25 @@ function viewNova(app, route) {
   if (u.bookTarget && !bookById(u.bookTarget)) u.bookTarget = ALL_BOOK;
   app.innerHTML = `
   <a class="back-link" href="#/">${icon('back')} Voltar para o início</a>
-  <header class="page-head"><h1>Nova análise</h1><p class="lead">Busque partidas no Lichess ou no Chess.com, cole o PGN ou envie um arquivo.</p></header>
+  <header class="page-head"><h1>Nova análise</h1><p class="lead">Busque partidas no Lichess ou no Chess.com, cole o PGN, envie um arquivo ou faça os lances no tabuleiro.</p></header>
   <div class="nova-grid">
     <div class="stack" style="gap:12px">
       <div class="seg inline" role="group" aria-label="Origem da partida" id="src-tabs">
-        <button type="button" data-tab="buscar">Buscar online</button><button type="button" data-tab="colar">Colar PGN</button><button type="button" data-tab="arquivo">Enviar arquivo</button>
+        <button type="button" data-tab="buscar">Buscar online</button><button type="button" data-tab="colar">Colar PGN</button><button type="button" data-tab="arquivo">Enviar arquivo</button><button type="button" data-tab="lances">Fazer os lances</button>
       </div>
       <div class="stack" style="gap:8px" data-pane="colar">
         <textarea id="pgn" class="pgn-area" spellcheck="false" placeholder="${esc('[Event "Partida casual"]\n[White "fulaninhodetal"]\n[Black "jaymemiranda"]\n[Result "0-1"]\n\n1. d4 Nf6 2. c4 c5 3. d5 e6 …')}"></textarea>
         <div class="status-row"><span>Cole um ou mais PGNs — várias partidas são analisadas em sequência.</span><b id="pgn-count"></b></div>
         <div class="dropzone" data-drop>${icon('upload')}<span>Arraste um arquivo .pgn aqui ou</span><label class="btn btn-sm" for="file">Escolher arquivo</label></div>
+      </div>
+      <div class="card stack entry-pane" data-pane="lances">
+        <div class="entry-pane-art" aria-hidden="true">${boardSVG(entryFen(), { coords: false })}</div>
+        <div class="stack-sm">
+          <h2>Fazer os lances no tabuleiro</h2>
+          <p class="muted">Para partidas jogadas num tabuleiro de verdade ou sem PGN: reproduza os lances das brancas e das pretas, um de cada vez, e analise no fim.</p>
+          ${entryCount() ? `<p class="small"><b>${plural(entryCount(), 'lance feito', 'lances feitos')}</b> até agora.</p>` : ''}
+        </div>
+        <div class="row"><a class="btn btn-primary" href="#/tabuleiro">${entryCount() ? 'Continuar os lances' : 'Abrir o tabuleiro'}</a></div>
       </div>
       <div data-pane="arquivo">
         <div class="dropzone big" data-drop>${icon('upload')}<b>Arraste um ou mais arquivos .pgn</b><span class="small">ou</span><label class="btn" for="file">Escolher arquivo</label></div>
@@ -763,9 +773,18 @@ function viewNova(app, route) {
     u.novaTab = t;
     for (const b of $$('#src-tabs button')) b.setAttribute('aria-pressed', String(b.dataset.tab === t));
     for (const p of $$('[data-pane]')) p.hidden = p.dataset.pane !== t;
+    if ($('#kv-games')) refresh();
   };
   const setSide = v => { u.side = v; for (const b of $$('#side button')) b.setAttribute('aria-pressed', String(b.dataset.side === v)); };
   const refresh = () => {
+    if (u.novaTab === 'lances') { // Fazer os lances: conta a partida do tabuleiro
+      const n = entryCount();
+      $('#kv-games').textContent = n ? 1 : 0;
+      $('#kv-time').textContent = n ? fmtDuration((n + 1) * (SEC_PER_POS[u.depth] || 0.4)) : '—';
+      $('#go').textContent = n ? `Analisar ${plural(n, 'lance', 'lances')}` : 'Abrir o tabuleiro';
+      return;
+    }
+    $('#go').textContent = 'Analisar partida';
     const pgns = splitPgns(ta.value);
     let positions = 0, bad = 0;
     for (const p of pgns) { try { positions += parseGame(p).fens.length; } catch (e) { bad++; } }
@@ -944,6 +963,14 @@ function viewNova(app, route) {
   $('#go').addEventListener('click', () => {
     const err = $('#go-err');
     if (job.running) { location.hash = '#/analisando'; return; }
+    if (u.novaTab === 'lances') { // os lances feitos no tabuleiro (ou abre o tabuleiro, se ainda não há nenhum)
+      if (!entryCount()) { location.hash = '#/tabuleiro'; return; }
+      const pgn = entryPGN();
+      state.ui.entry = null; entrySave(); rv.id = null;
+      startJob([pgn], +u.depth, u.side, $('#book-target').value);
+      location.hash = '#/analisando';
+      return;
+    }
     const pgns = splitPgns(ta.value).filter(p => { try { return parseGame(p).moves.length > 0; } catch (e) { return false; } });
     if (!pgns.length) { err.textContent = ta.value.trim() ? 'Nenhum PGN válido encontrado. Confira o texto colado.' : 'Cole um PGN ou carregue a partida de exemplo primeiro.'; return; }
     err.textContent = '';
@@ -1113,12 +1140,51 @@ function engineBarHTML(E) {
     </div>
   </div>`;
 }
+/* ---------- Fazer os lances (#/tabuleiro) ----------
+   Usa o tabuleiro da análise a partir da posição inicial, sem motor: os lances viram uma "variante"
+   (rv.var) guardada em state.ui.entry até analisar. */
+const ENTRY_POS = { id: 'tabuleiro', fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1', title: '', note: '' };
+/* O rascunho fica salvo no aparelho (xa-entry): recarregar a página ou fechar o navegador não perde os lances */
+const ENTRY_KEY = 'xa-entry';
+function entryState() {
+  if (state.ui.entry) return state.ui.entry;
+  let e = null;
+  try { e = JSON.parse(localStorage.getItem(ENTRY_KEY)); } catch (err) { e = null; }
+  const ok = isObj(e) && (e.var === null || (isObj(e.var) && Array.isArray(e.var.nodes)));
+  return (state.ui.entry = ok ? { var: e.var && e.var.nodes.length ? e.var : null, white: String(e.white || ''), black: String(e.black || ''), result: String(e.result || '') } : { var: null, white: '', black: '', result: '' });
+}
+function entrySave() {
+  const e = state.ui.entry;
+  try {
+    if (!e || (!e.var && !e.white && !e.black && !e.result)) localStorage.removeItem(ENTRY_KEY);
+    else localStorage.setItem(ENTRY_KEY, JSON.stringify(e));
+  } catch (err) { /* sem espaço: fica só na memória */ }
+}
+const entryCount = () => { const v = entryState().var; return v ? v.nodes.length : 0; };
+const entryFen = () => { const v = entryState().var; return v && v.nodes.length ? v.nodes[v.nodes.length - 1].fen : ENTRY_POS.fen; };
+/* Resultado que o próprio tabuleiro diz (mate ou empate) ou '*' */
+function entryAutoResult() {
+  const c = new Chess(entryFen());
+  if (c.in_checkmate()) return c.turn() === 'w' ? '0-1' : '1-0';
+  if (c.in_draw() || c.in_stalemate() || c.in_threefold_repetition() || c.insufficient_material()) return '1/2-1/2';
+  return '*';
+}
+function entryPGN() {
+  const e = entryState(), v = e.var, d = new Date();
+  const res = e.result || entryAutoResult();
+  const tags = [['Event', 'Partida no tabuleiro'], ['Date', `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')}`],
+    ['White', e.white.trim() || '?'], ['Black', e.black.trim() || '?'], ['Result', res]];
+  let moves = '';
+  (v ? v.nodes : []).forEach((n, i) => { moves += (i % 2 === 0 ? `${i / 2 + 1}. ` : '') + n.san + ' '; });
+  return tags.map(([k, x]) => `[${k} "${String(x).replace(/["\\]/g, '')}"]`).join('\n') + '\n\n' + moves + res;
+}
 function viewPartida(app, route) {
   // #/posicao/<id>: uma posição salva no mesmo tabuleiro de análise (sem lances da partida, sem Detalhes)
-  const posMode = route.name === 'posicao';
-  const id = route.parts[1], tab = !posMode && route.parts[2] === 'detalhes' ? 'detalhes' : 'revisao';
+  const entry = route.name === 'tabuleiro'; // fazendo os lances de uma partida nova
+  const posMode = route.name === 'posicao' || entry;
+  const id = entry ? ENTRY_POS.id : route.parts[1], tab = !posMode && route.parts[2] === 'detalhes' ? 'detalhes' : 'revisao';
   const live = !posMode && id === 'atual';
-  const pos = posMode ? state.positions.find(p => p.id === id) : null;
+  const pos = entry ? ENTRY_POS : posMode ? state.positions.find(p => p.id === id) : null;
   const rec = posMode ? (pos ? posRecord(pos) : null) : live ? job.rec : state.games.find(g => g.id === id);
   if (!rec) {
     app.innerHTML = `<div class="empty"><h3>${posMode ? 'Posição não encontrada' : 'Partida não encontrada'}</h3><p>Ela pode ter sido excluída.</p><a class="btn btn-primary" href="#/partidas">Ver livros</a></div>`;
@@ -1141,7 +1207,8 @@ function viewPartida(app, route) {
     rv.game = null;
     const mineBlack = rec.side === 'b' || (isMe(g.headers.Black) && !isMe(g.headers.White));
     rv.flip = state.settings.orientation === 'mine' && mineBlack;
-    if (posMode) rv.flip = pos.fen.split(' ')[1] === 'b'; // posição: do ponto de vista de quem joga
+    if (entry) { rv.flip = false; rv.var = entryState().var; } // continua os lances de onde parou
+    else if (posMode) rv.flip = pos.fen.split(' ')[1] === 'b'; // posição: do ponto de vista de quem joga
     else if (route.params.has('lance')) rv.ply = +route.params.get('lance') || 0; // vindo de uma posição salva
   }
   rv.ply = Math.max(0, Math.min(nPos, rv.ply));
@@ -1156,7 +1223,8 @@ function viewPartida(app, route) {
   const keyPlies = rows.map((r, i) => (KEY_CLASSES.includes(r.cls) ? i + 1 : null)).filter(v => v != null);
   // Numeração dos lances testados numa posição: segue o FEN (ex.: 23… se começa com as pretas no lance 23)
   const P0 = posMode ? ((+g.fens[0].split(' ')[5] || 1) - 1) * 2 + (g.fens[0].split(' ')[1] === 'b' ? 1 : 0) : 0;
-  const E = engineView();
+  // Fazendo os lances: nada do motor (só o tabuleiro)
+  const E = entry ? { off: false, evalbar: false, arrow: false, feedback: false, live: false } : engineView();
   // Sem o feedback, o histórico e os lances atuais não mostram as notas (nem os lances-chave)
   const rowsShown = E.feedback ? rows : [];
 
@@ -1172,12 +1240,14 @@ function viewPartida(app, route) {
     </div>
     <div class="panel">
       <div class="tabs" role="tablist">
-        <a class="tab-back" href="#/partidas/${esc(bookById(state.ui.lastBook || ALL_BOOK) ? state.ui.lastBook || ALL_BOOK : ALL_BOOK)}" aria-label="Voltar ao livro" title="Voltar ao livro">${icon('back')}</a>
-        ${posMode ? `<a role="tab" class="tab" href="#/posicao/${esc(id)}" aria-selected="true">${icon('pawn')}<span>Posição</span></a>`
+        ${entry ? `<a class="tab-back" href="#/nova" aria-label="Voltar para Nova análise" title="Voltar para Nova análise">${icon('back')}</a>`
+    : `<a class="tab-back" href="#/partidas/${esc(bookById(state.ui.lastBook || ALL_BOOK) ? state.ui.lastBook || ALL_BOOK : ALL_BOOK)}" aria-label="Voltar ao livro" title="Voltar ao livro">${icon('back')}</a>`}
+        ${entry ? `<a role="tab" class="tab" href="#/tabuleiro" aria-selected="true">${icon('pawn')}<span>Fazer os lances</span></a>`
+    : posMode ? `<a role="tab" class="tab" href="#/posicao/${esc(id)}" aria-selected="true">${icon('pawn')}<span>Posição</span></a>`
     : `<a role="tab" class="tab" href="#/partida/${esc(id)}" aria-selected="${tab === 'revisao'}">${icon('review')}<span>Revisão</span></a>
         <a role="tab" class="tab" href="#/partida/${esc(id)}/detalhes" aria-selected="${tab === 'detalhes'}">${icon('info')}<span>Detalhes</span></a>`}
       </div>
-      ${engineBarHTML(E)}
+      ${entry ? '' : engineBarHTML(E)}
       ${live ? `<p class="small muted">${job.running ? `Resultado parcial · análise em andamento (${jobPct()}%) · <a href="#/analisando">ver progresso</a>` : 'Resultado parcial da última análise.'}</p>` : ''}
       <div id="rv-content" class="panel"></div>
       <div class="playback">
@@ -1192,9 +1262,9 @@ function viewPartida(app, route) {
         <div class="tools">
           ${posMode ? '' : `<button class="tool" data-tool="tab" title="${tab === 'revisao' ? 'Ver detalhes' : 'Ver revisão'}" aria-label="Alternar aba">${icon('chart')}</button>`}
           <button class="tool" data-tool="flip" title="Girar tabuleiro" aria-label="Girar tabuleiro">${icon('flip')}</button>
-          ${tab === 'revisao' ? `<button class="tool" data-tool="bot" title="Continuar contra o computador" aria-label="Continuar contra o computador">${icon('cpu')}</button>` : ''}
+          ${tab === 'revisao' && !entry ? `<button class="tool" data-tool="bot" title="Continuar contra o computador" aria-label="Continuar contra o computador">${icon('cpu')}</button>` : ''}
           <button class="tool" data-tool="save-pos" title="Salvar a posição do tabuleiro" aria-label="Salvar a posição do tabuleiro">${icon('bookmark')}</button>
-          ${live ? '' : `<button class="tool" data-tool="books" title="Livros desta ${posMode ? 'posição' : 'partida'}" aria-label="Livros desta ${posMode ? 'posição' : 'partida'}">${icon('book')}</button>`}
+          ${live || entry ? '' : `<button class="tool" data-tool="books" title="Livros desta ${posMode ? 'posição' : 'partida'}" aria-label="Livros desta ${posMode ? 'posição' : 'partida'}">${icon('book')}</button>`}
           ${posMode ? `<button class="tool" data-tool="fen" title="Copiar o FEN da posição do tabuleiro" aria-label="Copiar FEN">${icon('copy')}</button>`
     : `<button class="tool" data-tool="pgn" title="Baixar PGN" aria-label="Baixar PGN">${icon('download')}</button>`}
           <button class="tool" data-tool="theme" title="Trocar tema do tabuleiro" aria-label="Trocar tema do tabuleiro">${icon('theme')}</button>
@@ -1263,7 +1333,8 @@ function viewPartida(app, route) {
   const strip = c => {
     // Contra o computador: você de um lado, o Stockfish (com o nível) do outro, sem relógio
     const gm = rv.game, bot = gm && c !== gm.color;
-    const name = gm ? (bot ? 'Stockfish' : state.settings.username || 'Você') : nameOf(h, c);
+    const typed = entry ? (c === 'w' ? entryState().white : entryState().black).trim() : '';
+    const name = gm ? (bot ? 'Stockfish' : state.settings.username || 'Você') : entry ? typed || (c === 'w' ? 'Brancas' : 'Pretas') : nameOf(h, c);
     const elo = gm ? (bot ? botLevel(gm.level).label : '') : c === 'w' ? h.WhiteElo : h.BlackElo;
     let clk = null;
     if (!gm) {
@@ -1370,6 +1441,8 @@ function viewPartida(app, route) {
       const gr = E.feedback ? n.grade : null;
       moves += `${num ? `<em>${num}</em>` : ''}<button class="mv${v.idx === i + 1 ? ' on' : ''}" data-v="${i + 1}">${clsDot(gr)}${esc(n.san)}${gr && CLS_SYM[gr.cls] ? `<sup class="s-${gr.cls}">${CLS_SYM[gr.cls]}</sup>` : ''}</button>`;
     });
+    if (entry) return `<div class="var-head"><span class="small muted">Lances da partida</span></div>
+      <div class="var-moves">${moves || '<span class="small muted">Comece pelo primeiro lance das brancas: clique ou arraste a peça.</span>'}</div>`;
     const verb = rv.game ? 'Jogando contra o computador' : 'Testando';
     return `<div class="var-head"><span class="small muted">${posMode ? `${verb} a partir da <b>posição salva</b>` : `${verb} a partir de <b>${from}</b>`}</span><button class="btn btn-soft btn-sm" data-act="exit-var">${icon('back')} ${posMode ? 'Voltar à posição' : 'Voltar à partida'}</button></div>
       <div class="var-moves">${moves || '<span class="small muted">Mova uma peça no tabuleiro.</span>'}</div>`;
@@ -1399,6 +1472,7 @@ function viewPartida(app, route) {
       ${canReveal ? `<button type="button" class="btn btn-soft btn-sm" data-act="reveal">${icon('review')} Ver a nota deste lance</button>` : ''}`;
   };
   const verdictNow = () => {
+    if (entry) return '';
     if (rv.game) return gameCardHTML();
     if (rv.var) return varVerdictHTML();
     if (posMode) return E.off ? noFeedbackHTML() : posVerdictHTML();
@@ -1406,13 +1480,73 @@ function viewPartida(app, route) {
     return noFeedbackHTML();
   };
 
+  /* ---------- Fazer os lances: nomes, resultado e analisar ---------- */
+  const paintEntryCard = box => {
+    const e = entryState(), n = entryCount(), auto = entryAutoResult(), u = state.ui;
+    if (!box.dataset.ready) {
+      box.dataset.ready = '1';
+      const RES = [['', 'Pelo tabuleiro'], ['1-0', 'Brancas venceram (1-0)'], ['0-1', 'Pretas venceram (0-1)'], ['1/2-1/2', 'Empate (½-½)'], ['*', 'Sem resultado (*)']];
+      box.innerHTML = `<div class="pos-card-head"><div><span class="ob-kicker">Nova análise</span><h2>Faça os lances da partida</h2></div></div>
+        <p class="small muted">Jogue as brancas e as pretas, um lance de cada vez. Errou? Use <b>Desfazer</b>, ou volte com ← e jogue outro lance no lugar.</p>
+        <div class="entry-names">
+          <div class="field"><label class="label" for="en-w">Brancas</label><input id="en-w" class="input" autocomplete="off" placeholder="Nome de quem jogou de brancas" value="${esc(e.white)}"></div>
+          <div class="field"><label class="label" for="en-b">Pretas</label><input id="en-b" class="input" autocomplete="off" placeholder="Nome de quem jogou de pretas" value="${esc(e.black)}"></div>
+        </div>
+        <div class="entry-names">
+          <div class="field"><label class="label" for="en-res">Resultado</label><select id="en-res" class="select">${RES.map(([v, l]) => `<option value="${v}"${e.result === v ? ' selected' : ''}>${l}</option>`).join('')}</select></div>
+          <div class="field"><span class="label">Seu lado</span><div class="seg" id="en-side"><button type="button" data-side="w">Brancas</button><button type="button" data-side="b">Pretas</button><button type="button" data-side="both">Ambos</button></div></div>
+        </div>
+        <div class="row entry-actions"><button type="button" class="btn btn-primary btn-display" data-entry="go"></button><button type="button" class="btn" data-entry="undo">${icon('back')} Desfazer</button><button type="button" class="btn btn-plain" data-entry="reset">Começar de novo</button></div>
+        <p class="small muted" id="en-info"></p>`;
+      const strips = () => { $('#ps-top').innerHTML = strip(rv.flip ? 'w' : 'b'); $('#ps-bot').innerHTML = strip(rv.flip ? 'b' : 'w'); };
+      $('#en-w', box).addEventListener('input', ev => { e.white = ev.target.value; entrySave(); strips(); });
+      $('#en-b', box).addEventListener('input', ev => { e.black = ev.target.value; entrySave(); strips(); });
+      $('#en-res', box).addEventListener('change', ev => { e.result = ev.target.value; entrySave(); paintEntryCard(box); });
+      $('#en-side', box).addEventListener('click', ev => { const b = ev.target.closest('[data-side]'); if (b) { u.side = b.dataset.side; paintEntryCard(box); } });
+    }
+    for (const b of $$('#en-side button', box)) b.setAttribute('aria-pressed', String(b.dataset.side === u.side));
+    const go = $('[data-entry="go"]', box);
+    go.disabled = !n; go.textContent = n ? `Analisar ${plural(n, 'lance', 'lances')}` : 'Analisar partida';
+    $('[data-entry="undo"]', box).disabled = !n;
+    $('[data-entry="reset"]', box).disabled = !n && !e.white && !e.black;
+    const depthLabel = (DEPTHS.find(([v]) => v === +(u.depth ?? state.settings.depth)) || [0, ''])[1];
+    const bk = u.bookTarget && u.bookTarget !== ALL_BOOK && bookById(u.bookTarget);
+    $('#en-info', box).textContent = `${!e.result && auto !== '*' ? `Pelo tabuleiro: ${auto === '1/2-1/2' ? 'empate' : auto === '1-0' ? 'brancas venceram' : 'pretas venceram'}. ` : ''}Profundidade: ${depthLabel}. Salva ${bk ? `no livro ${bookTitle(bk)}` : 'na Coleção completa'} (dá para mudar em Nova análise).`;
+  };
+  const entryUndo = () => {
+    const v = rv.var;
+    if (!v || !v.nodes.length) return;
+    v.nodes.pop();
+    if (!v.nodes.length) rv.var = null; else v.idx = v.nodes.length;
+    Sfx.play('takeback');
+    refresh();
+  };
+  const entryReset = async () => {
+    const ok = await confirmModal({ title: 'Começar de novo?', text: 'Os lances feitos e os nomes serão apagados.', confirm: 'Apagar e recomeçar' });
+    if (!ok) return;
+    state.ui.entry = null; rv.var = null; entrySave();
+    const box = $('#pos-card'); if (box) delete box.dataset.ready;
+    refresh();
+  };
+  const entryAnalyze = () => {
+    if (!entryCount()) return;
+    if (job.running) { toast('Já há uma análise em andamento. Espere terminar.'); location.hash = '#/analisando'; return; }
+    const u = state.ui, pgn = entryPGN();
+    try { parseGame(pgn); } catch (err) { toast('Não foi possível montar o PGN desses lances.'); return; }
+    state.ui.entry = null; rv.id = null; rv.var = null; entrySave();
+    startJob([pgn], +(u.depth ?? state.settings.depth), u.side, u.bookTarget || ALL_BOOK);
+    location.hash = '#/analisando';
+  };
+
   /* ---------- Posição salva ---------- */
-  const posCurHTML = () => `<div class="mline"><em>—</em><span class="muted">Posição salva</span><span></span></div>`;
+  const posCurHTML = () => entry ? `<div class="var-head"><span class="small muted">Lances da partida</span></div>
+      <div class="var-moves"><span class="small muted">Comece pelo primeiro lance das brancas: clique ou arraste a peça.</span></div>` : `<div class="mline"><em>—</em><span class="muted">Posição salva</span><span></span></div>`;
   const posVerdictHTML = () => `<div class="verdict-head"><span class="vbadge">${icon('pawn')}</span><h3>${posTurn(pos.fen)}</h3></div>
     <p class="desc">Clique ou arraste uma peça para testar lances a partir daqui. Cada lance é avaliado como na análise de uma partida, e o Stockfish ao vivo mostra as melhores continuações.</p>`;
   const paintPosCard = () => {
     const box = $('#pos-card');
     if (!box) return;
+    if (entry) return paintEntryCard(box);
     const from = posFrom(pos), gid = pos.src && pos.src.gid && state.games.some(x => x.id === pos.src.gid) ? pos.src.gid : null;
     box.innerHTML = `<div class="pos-card-head"><div><span class="ob-kicker">Posição salva</span><h2 class="${pos.title ? '' : 'untitled'}">${esc(posTitle(pos))}</h2></div>
         <button type="button" class="btn btn-soft btn-sm" data-pos="edit">Editar</button></div>
@@ -1752,10 +1886,11 @@ function viewPartida(app, route) {
     const dis = v
       ? { first: false, prev: false, next: v.idx >= v.nodes.length, last: v.idx >= v.nodes.length }
       : { first: ply === 0, prev: ply === 0, next: ply === nPos, last: ply === nPos };
-    if (rv.game) { dis.first = dis.prev = v.idx === 0; } // contra o computador a navegação fica dentro da partida nova
+    if (rv.game || (entry && v)) { dis.first = dis.prev = v.idx === 0; } // contra o computador a navegação fica dentro da partida nova
     dis.prevKey = !!rv.game || !keyPlies.some(k => k < ply);
     dis.nextKey = !!rv.game || !keyPlies.some(k => k > ply);
     for (const [k, d] of Object.entries(dis)) { const b = $(`[data-go="${k}"]`); if (b) b.disabled = d; }
+    if (entry) { entryState().var = rv.var; entrySave(); paintPosCard(); }
     if (tab === 'revisao') {
       $('#rv-cur').innerHTML = v ? varLineHTML() : posMode ? posCurHTML() : curMovesHTML(g, rowsShown, ply);
       if (ui.reveal !== rv.ply || v) ui.reveal = null; // "ver a nota" vale só para o lance em que foi pedido
@@ -1785,13 +1920,15 @@ function viewPartida(app, route) {
   const varGo = i => { rv.var.idx = Math.max(0, Math.min(rv.var.nodes.length, i)); refresh(); };
   const step = d => {
     if (!rv.var) return go(rv.ply + d);
-    if (d < 0 && rv.var.idx === 0) return rv.game ? undefined : go(rv.var.base);
+    if (d < 0 && rv.var.idx === 0) return rv.game || entry ? undefined : go(rv.var.base);
     varGo(rv.var.idx + d);
   };
 
   const nextKey = () => keyPlies.find(k => k > shownPly()) ?? keyPlies[0];
   $('.review', app).addEventListener('click', e => {
     if (e.target.closest('[data-pos="edit"]')) { editPos(); return; }
+    const en = e.target.closest('[data-entry]');
+    if (en) { const k = en.dataset.entry; if (k === 'go') entryAnalyze(); else if (k === 'undo') entryUndo(); else if (k === 'reset') entryReset(); return; }
     if (e.target.closest('[data-act="game-undo"]')) { gameUndo(); return; }
     if (e.target.closest('[data-act="game-end"]')) { endGame(); return; }
     const mv = e.target.closest('.mv[data-i]');
@@ -1811,7 +1948,7 @@ function viewPartida(app, route) {
     const c = e.target.closest('[data-go]');
     if (c) {
       const act = c.dataset.go, ply = shownPly();
-      if (act === 'first') { if (rv.game) varGo(0); else go(0); }
+      if (act === 'first') { if (rv.game || (entry && rv.var)) varGo(0); else go(0); }
       else if (act === 'prev') step(-1);
       else if (act === 'next') step(1);
       else if (act === 'last') { if (rv.var) varGo(rv.var.nodes.length); else go(nPos); }
@@ -2079,8 +2216,8 @@ function viewPartida(app, route) {
     if (ui.drag) { if (e.key === 'Escape') cancelDrag(); return; } // segurando uma peça: só o Esc vale
     if (e.key === 'ArrowLeft') { e.preventDefault(); step(-1); }
     else if (e.key === 'ArrowRight') { e.preventDefault(); step(1); }
-    else if (e.key === 'Home') { e.preventDefault(); if (rv.game) varGo(0); else go(0); }
-    else if (e.key === 'End') { e.preventDefault(); if (rv.game) varGo(rv.var.nodes.length); else go(nPos); }
+    else if (e.key === 'Home') { e.preventDefault(); if (rv.game || (entry && rv.var)) varGo(0); else go(0); }
+    else if (e.key === 'End') { e.preventDefault(); if (rv.game || (entry && rv.var)) varGo(rv.var.nodes.length); else go(nPos); }
     else if (e.key === 'Escape' && $('#eng-pop') && !$('#eng-pop').hidden) { $('#eng-pop').hidden = true; $('#eng-opts').setAttribute('aria-expanded', 'false'); $('#eng-opts').focus(); }
     else if (e.key === 'Escape') { ui.sel = null; ui.targets = []; ui.marks = { squares: [], arrows: [] }; drawBoard(); }
   };
