@@ -215,3 +215,32 @@ function chartSVG(cps, total, rows, ply, opts = {}) {
   if (ply != null) h += `<line x1="${x(ply)}" x2="${x(ply)}" y1="0" y2="${H}" stroke="var(--primary)" stroke-width="2" vector-effect="non-scaling-stroke"/>`;
   return h + '</svg>';
 }
+
+/* Tempo de cada lance: brancas para cima, pretas para baixo, em escala de raiz (lances longos não
+   achatam os curtos). Laranja = impulsivo (menos de IMPULSE_SEC s); vermelho = impulsivo que virou
+   imprecisão ou erro; apagado = abertura ou lance forçado (não contam). Mesmo eixo x do gráfico de
+   avaliação, para dar para clicar e navegar. */
+function timeChartSVG(imp, total, ply, opts = {}) {
+  const W = opts.w || 560, H = opts.h || 120, mid = H / 2, room = mid - 3;
+  const n = Math.max(1, total - 1);
+  const x = i => (i * W) / n;
+  const spents = imp.moves.map(m => m.spent).filter(v => v != null);
+  const cap = Math.max(30, ...spents);
+  const len = s => Math.max(1.5, Math.sqrt(Math.min(s, cap) / cap) * room);
+  const bw = Math.max(1.5, Math.min(10, (W / n) * 0.62));
+  let h = `<svg class="chart time-chart" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-label="Tempo gasto em cada lance">`;
+  h += `<rect width="${W}" height="${H}" fill="var(--fill-4)"/>`;
+  const t = len(IMPULSE_SEC);
+  h += `<rect x="0" y="${mid - t}" width="${W}" height="${2 * t}" fill="var(--c-mistake)" opacity=".08"/>`;
+  for (const y of [mid - t, mid + t]) h += `<line x1="0" x2="${W}" y1="${y}" y2="${y}" stroke="var(--c-mistake)" stroke-dasharray="4 4" opacity=".7" vector-effect="non-scaling-stroke"/>`;
+  h += `<line x1="0" x2="${W}" y1="${mid}" y2="${mid}" stroke="var(--separator)" vector-effect="non-scaling-stroke"/>`;
+  for (const m of imp.moves) {
+    if (m.spent == null) continue;
+    const l = len(m.spent), cx = x(m.ply);
+    const fill = !m.counted ? 'var(--fill-1)' : m.err ? 'var(--c-blunder)' : m.impulsive ? 'var(--c-mistake)' : m.color === 'w' ? 'var(--side-w)' : 'var(--side-b)';
+    const y = m.color === 'w' ? mid - l : mid;
+    h += `<rect x="${(cx - bw / 2).toFixed(1)}" y="${y.toFixed(1)}" width="${bw.toFixed(1)}" height="${l.toFixed(1)}" rx="${Math.min(2, bw / 2)}" fill="${fill}"><title>${m.ply}. ${fmtClock(m.spent)}</title></rect>`;
+  }
+  if (ply != null) h += `<line x1="${x(ply)}" x2="${x(ply)}" y1="0" y2="${H}" stroke="var(--primary)" stroke-width="2" vector-effect="non-scaling-stroke"/>`;
+  return h + '</svg>';
+}

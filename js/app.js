@@ -2022,10 +2022,13 @@ function viewPartida(app, route) {
   document.addEventListener('keydown', onKey);
   let ro = null;
   if (tab === 'detalhes') {
-    const box = $('#rv-chart');
-    const pick = ev2 => { const r = box.getBoundingClientRect(); go(Math.round(((ev2.clientX - r.left) / r.width) * nPos)); };
-    box.addEventListener('pointerdown', ev2 => { pick(ev2); box.setPointerCapture(ev2.pointerId); });
-    box.addEventListener('pointermove', ev2 => { if (ev2.buttons) pick(ev2); });
+    const box = $('#rv-chart'), tbox = $('#rv-time');
+    // Os dois gráficos (avaliação e tempo) navegam do mesmo jeito: clique ou arraste
+    for (const el of [box, tbox].filter(Boolean)) {
+      const pick = ev2 => { const r = el.getBoundingClientRect(); go(Math.round(((ev2.clientX - r.left) / r.width) * nPos)); };
+      el.addEventListener('pointerdown', ev2 => { pick(ev2); el.setPointerCapture(ev2.pointerId); });
+      el.addEventListener('pointermove', ev2 => { if (ev2.buttons) pick(ev2); });
+    }
     ro = new ResizeObserver(() => drawDetailsChart(a, rv.ply));
     ro.observe(box);
   }
@@ -2184,12 +2187,37 @@ function detailsHTML(rec, a) {
     <div class="card stack" style="padding:16px;gap:10px">
       <div class="between"><h3 style="font-size:15px">Precisão por fase</h3><span class="legend"><span><i class="swatch w"></i>Brancas</span><span><i class="swatch b"></i>Pretas</span></span></div>
       ${phase('open')}${phase('mid')}${phase('end')}
+    </div>
+    ${impulseHTML(a)}`;
+}
+/* Cartão "Lances impulsivos": contagem por jogador e o tempo de cada lance (js/analysis.js: impulseOf) */
+function impulseHTML(a) {
+  const imp = a.imp || (a.imp = impulseOf(a));
+  const head = `<div class="imp-head"><h3 style="font-size:15px">Lances impulsivos</h3><span class="small muted">Menos de ${IMPULSE_SEC} s, sem a abertura</span></div>`;
+  if (!imp.ok) return `<div class="card stack imp-card" style="padding:16px;gap:8px">${head}<p class="small muted">${esc(imp.reason)}</p></div>`;
+  const h = a.g.headers;
+  const side = c => {
+    const s = imp.S[c], pct = s.n ? Math.round((s.imp / s.n) * 100) : 0;
+    return `<div class="imp-side">
+      <div class="who"><span class="swatch ${c}"></span>${esc(nameOf(h, c))}</div>
+      <div class="big num">${s.imp}<small>· ${pct}%</small></div>
+      <span class="small muted">de ${plural(s.n, 'lance contado', 'lances contados')}</span>
+      <span class="small ${s.err ? 'imp-err' : 'muted'}">${s.imp ? (s.err ? `${plural(s.err, 'virou', 'viraram')} imprecisão ou erro` : 'nenhum virou erro') : 'nenhum lance impulsivo'}</span>
+    </div>`;
+  };
+  return `<div class="card stack imp-card" style="padding:16px;gap:12px">
+      ${head}
+      <div class="imp-grid">${side('w')}${side('b')}</div>
+      <div id="rv-time" class="imp-chart"></div>
+      <div class="legend"><span><i class="mk" style="background:var(--c-mistake)"></i>Impulsivo</span><span><i class="mk" style="background:var(--c-blunder)"></i>Impulsivo que virou erro</span><span><i class="mk" style="background:var(--fill-1)"></i>Abertura ou lance forçado (não conta)</span><span class="faint">Brancas em cima, pretas embaixo · linha tracejada: ${IMPULSE_SEC} s</span></div>
     </div>`;
 }
 function drawDetailsChart(a, ply) {
   const box = $('#rv-chart');
   if (!box) return;
   box.innerHTML = chartSVG(a.cps, a.g.fens.length, a.rows, ply, { w: box.clientWidth || 520, h: 140 });
+  const tbox = $('#rv-time');
+  if (tbox && a.imp && a.imp.ok) tbox.innerHTML = timeChartSVG(a.imp, a.g.fens.length, ply, { w: tbox.clientWidth || 520, h: 120 });
   const m = ply > 0 ? a.g.moves[ply - 1] : null;
   $('#rv-chart-cap').textContent = m ? `Lance atual: ${moveNum(ply, m.color)} ${m.san}` : 'Posição inicial';
 }

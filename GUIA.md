@@ -87,6 +87,13 @@ Na folha de rosto de qualquer livro, **Revisar livro** (`#/revisao/<id>`, códig
 - Escolha 5, 10, 20 ou todas as perguntas. No fim aparecem acertos, pontos, maior sequência e recorde, com links para cada lance na partida.
 - O progresso fica em `xa-revisao` (recorde, última rodada e perguntas erradas). As erradas voltam primeiro na rodada seguinte, e dá para refazer só elas.
 
+## Lances impulsivos
+
+Na aba **Detalhes**, o cartão **Lances impulsivos** conta, para cada jogador, os lances feitos em menos de 10 segundos (`IMPULSE_SEC` em `js/analysis.js`) e quantos deles viraram imprecisão ou erro. Embaixo, um gráfico mostra o tempo de cada lance (brancas para cima, pretas para baixo, em escala de raiz): laranja é impulsivo, vermelho é impulsivo que virou erro, e a faixa tracejada marca os 10 s. Clique ou arraste no gráfico para navegar, como no de avaliação.
+
+- Só vale para **partidas rápidas** com relógio no PGN (`[%clk]`). O ritmo vem da cadência (`TimeControl`): tempo estimado = base + 40 × incremento; no Chess.com, rápida a partir de 10 min; no Lichess e no resto, de 8 a 25 min. Nas outras partidas, o cartão diz por que não aparece.
+- Não contam os lances da **abertura** (a mesma fase "Abertura" da precisão por fase) nem os **lances forçados** (só havia um lance legal).
+
 ## Seus comentários
 
 - Na **Revisão**, abaixo do veredito, **Comentar** abre um campo para escrever sobre o lance exibido. **Salvar** (ou Ctrl+Enter) guarda; lances com comentário ganham um ponto no histórico.

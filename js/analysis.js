@@ -192,3 +192,43 @@ function uciToSan(fen, uci) {
     return null;
   }
 }
+
+/* ---------- Lances impulsivos ----------
+   Nas partidas rápidas com relógio, um lance jogado em menos de IMPULSE_SEC segundos é "impulsivo".
+   Ficam de fora os lances da abertura (a mesma fase "Abertura" da precisão por fase, em que jogar
+   rápido é normal) e os lances forçados (só havia um lance legal). */
+const IMPULSE_SEC = 10;
+/* Ritmo pela cadência (TimeControl "600+5"): tempo estimado = base + 40 × incremento.
+   Chess.com: rápida a partir de 10 min; Lichess e o resto: de 8 a 25 min (mesma regra do Lichess). */
+function gameSpeed(headers) {
+  const tc = String(headers.TimeControl || '').match(/^(\d+)(?:\+(\d+))?$/);
+  if (!tc) return null;
+  const est = +tc[1] + 40 * (+tc[2] || 0);
+  if (/chess\.com/i.test(headers.Site || '') || /chess\.com/i.test(headers.Link || '')) {
+    return est < 180 ? 'bullet' : est < 600 ? 'blitz' : 'rapid';
+  }
+  return est < 180 ? 'bullet' : est < 480 ? 'blitz' : est < 1500 ? 'rapid' : 'classical';
+}
+const SPEED_NAME = { bullet: 'bullet', blitz: 'blitz', rapid: 'rápida', classical: 'clássica' };
+/* Devolve { ok, reason, moves: [{ ply, color, spent, opening, forced, impulsive, err, cls }], S: { w, b } } */
+function impulseOf(a) {
+  const { g, rows } = a;
+  const speed = gameSpeed(g.headers);
+  const hasClock = g.moves.some(m => m.spent != null);
+  if (!hasClock) return { ok: false, reason: 'Esta partida não tem o tempo de cada lance (o PGN veio sem os relógios).' };
+  if (speed !== 'rapid') return { ok: false, reason: speed ? `Só conta em partidas rápidas; esta é ${SPEED_NAME[speed]}.` : 'Só conta em partidas rápidas; esta partida não informa a cadência.' };
+  const side = () => ({ n: 0, imp: 0, err: 0 });
+  const S = { w: side(), b: side() };
+  const moves = g.moves.map((m, i) => {
+    const r = rows[i];
+    const opening = r ? r.ph === 'open' : i < 20;
+    let forced = false;
+    try { forced = new Chess(m.before).moves().length === 1; } catch (e) { /* posição inválida: conta normal */ }
+    const counted = m.spent != null && !opening && !forced;
+    const impulsive = counted && m.spent < IMPULSE_SEC;
+    const err = impulsive && !!r && KEY_CLASSES.includes(r.cls);
+    if (counted) { S[m.color].n++; if (impulsive) S[m.color].imp++; if (err) S[m.color].err++; }
+    return { ply: i + 1, color: m.color, spent: m.spent, opening, forced, counted, impulsive, err, cls: r ? r.cls : null };
+  });
+  return { ok: true, moves, S };
+}
