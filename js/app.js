@@ -554,6 +554,18 @@ function render() {
   shownHash = location.hash;
   const app = $('#app');
   app.className = 'app';
+  // Sem conta (com a sincronização configurada): a tela de entrada aparece antes de tudo.
+  // A rota pedida fica no endereço e abre depois de entrar.
+  const login = typeof syncNeedsLogin === 'function' && syncNeedsLogin();
+  document.body.classList.toggle('auth-page', login);
+  if (login) {
+    document.body.classList.remove('game-page');
+    if (liveSF) { liveSF.terminate(); liveSF = null; }
+    viewEntrar(app);
+    if (lastRoute !== 'entrar') playOnce(app, 'page-tab');
+    lastRoute = 'entrar'; lastRouteKey = 'entrar'; lastSubKey = 'entrar';
+    return;
+  }
   const name = NAV_OF[r.name] ? r.name : 'home';
   for (const a of $$('.nav-btn')) a.classList.toggle('active', a.dataset.nav === NAV_OF[name]);
   // Na página de uma partida (ou de uma posição) a tela tem altura fixa (ver body.game-page no CSS).

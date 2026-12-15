@@ -278,6 +278,7 @@ function syncErrorText(e) {
   if (/rate limit|too many/i.test(m)) return 'Muitas tentativas seguidas. Espere um pouco e tente de novo.';
   if (/relation .*xa_items.* does not exist|could not find the table/i.test(m)) return 'O banco ainda não tem a tabela. Rode o supabase/schema.sql no SQL Editor do Supabase.';
   if (/jwt|token/i.test(m)) return 'A sessão expirou. Saia e entre de novo.';
+  if (/failed to fetch|network/i.test(m)) return 'Sem conexão com o servidor. Confira a internet e tente de novo.';
   return m ? 'Erro na sincronização: ' + m : 'Erro na sincronização.';
 }
 
@@ -291,11 +292,56 @@ async function syncSignUp(email, password) {
   if (error) throw new Error(syncErrorText(error));
   return !!data.session; // false: o Supabase pediu para confirmar o e-mail antes
 }
+async function syncResetPassword(email) {
+  const { error } = await sync.client.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname });
+  if (error) throw new Error(syncErrorText(error));
+}
+/* Volta do link "redefinir senha" do e-mail: pede a senha nova */
+function syncNewPasswordModal() {
+  const root = $('#modal-root');
+  root.innerHTML = `<div class="modal-backdrop"><form class="modal modal-form" role="dialog" aria-modal="true" aria-labelledby="modal-title" novalidate>
+    <div class="modal-text"><h2 id="modal-title">Crie uma senha nova</h2><p class="muted">Você entrou pelo link do e-mail. Escolha a senha que vai usar daqui para a frente.</p>
+      <div class="field"><label class="label" for="np-pass">Senha nova</label><input id="np-pass" class="input" type="password" autocomplete="new-password" minlength="6" placeholder="pelo menos 6 caracteres"></div>
+      <p class="small sync-err" id="np-msg" role="alert"></p></div>
+    <div class="actions"><button type="submit" class="btn btn-primary">Salvar senha</button><button type="button" class="btn" data-r="0">Agora não</button></div>
+  </form></div>`;
+  const close = () => { root.innerHTML = ''; };
+  $('[data-r="0"]', root).addEventListener('click', close);
+  $('form', root).addEventListener('submit', async e => {
+    e.preventDefault();
+    const pass = $('#np-pass', root).value;
+    if (pass.length < 6) { $('#np-msg', root).textContent = 'A senha precisa ter pelo menos 6 caracteres.'; return; }
+    const { error } = await sync.client.auth.updateUser({ password: pass });
+    if (error) { $('#np-msg', root).textContent = syncErrorText(error); return; }
+    close(); toast('Senha alterada');
+  });
+  $('#np-pass', root).focus();
+}
 async function syncSignOut() {
   clearTimeout(sync.timer);
   if (sync.user) await syncNow({ quiet: true }); // sobe o que faltava antes de sair
   await sync.client.auth.signOut();
   localStorage.removeItem(SYNC_META);
+}
+
+/* ---------- Tela de entrada ----------
+   Com a sincronização configurada, quem não entrou na conta vê a tela de entrada antes do app.
+   "Usar sem conta" (SYNC_SKIP) deixa usar só neste aparelho; dá para entrar depois nas Configurações. */
+const SYNC_SKIP = 'xa-sem-conta';
+const SYNC_AUTH_KEY = 'analisador-xadrez-auth'; // onde o Supabase guarda a sessão
+function syncNeedsLogin() {
+  if (!syncConfigured() || !window.supabase || sync.user) return false;
+  try {
+    if (localStorage.getItem(SYNC_SKIP)) return false;
+    // Antes de o Supabase confirmar a sessão: se há uma guardada, não pisca a tela de entrada
+    if (!sync.client && localStorage.getItem(SYNC_AUTH_KEY)) return false;
+  } catch (e) { return false; }
+  return true;
+}
+/* Entrou ou saiu: a tela de entrada aparece ou some */
+function syncAuthChanged() {
+  const onLogin = document.body.classList.contains('auth-page');
+  if (onLogin !== syncNeedsLogin()) render();
 }
 
 /* ---------- Abertura ----------
@@ -304,18 +350,22 @@ async function syncInit() {
   if (!syncConfigured()) { syncSetStatus('off'); return; }
   if (!window.supabase || typeof window.supabase.createClient !== 'function') { syncSetStatus('error', 'Não consegui carregar o Supabase (sem internet?). Recarregue a página para sincronizar.'); return; }
   sync.client = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
-    auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, storageKey: 'analisador-xadrez-auth' },
+    auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, storageKey: SYNC_AUTH_KEY },
   });
   sync.client.auth.onAuthStateChange((event, session) => {
     const before = sync.user && sync.user.id;
     sync.user = session ? session.user : null;
-    if (!sync.user) { syncSetStatus('out'); return; }
-    if (before !== sync.user.id) setTimeout(() => syncNow(), 0); // fora do callback, como o Supabase recomenda
-    else syncNotify();
+    // Fora do callback, como o Supabase recomenda
+    if (event === 'PASSWORD_RECOVERY') setTimeout(syncNewPasswordModal, 0);
+    if (!sync.user) { syncSetStatus('out'); if (before) setTimeout(syncAuthChanged, 0); return; }
+    if (before !== sync.user.id) {
+      try { localStorage.removeItem(SYNC_SKIP); } catch (e) { /* sem acesso */ }
+      setTimeout(() => { syncAuthChanged(); syncNow(); }, 0);
+    } else syncNotify();
   });
   const { data } = await sync.client.auth.getSession();
   sync.user = data.session ? data.session.user : null;
-  if (!sync.user) { syncSetStatus('out'); return; }
+  if (!sync.user) { syncSetStatus('out'); syncAuthChanged(); return; }
   await syncNow({ quiet: false });
 }
 
@@ -394,4 +444,93 @@ function bindSyncPanel(box) {
   });
   sync.listeners.add(paint);
   return () => sync.listeners.delete(paint);
+}
+
+/* ---------- Tela de entrada (foto à esquerda, conta à direita) ----------
+   Foto: Edwin Splisser (Unsplash, licença Unsplash), carregada direto do Unsplash. */
+const LOGIN_PHOTO = 'https://images.unsplash.com/photo-1678115995736-699ac9dc6b3f?auto=format&fit=crop&q=80';
+const LOGIN_PHOTO_PAGE = 'https://unsplash.com/photos/B3p3JYewIC8';
+const loginUi = { mode: 'in', email: '' }; // 'in' (entrar) | 'up' (criar conta)
+function viewEntrar(app) {
+  app.className = 'app auth';
+  const up = loginUi.mode === 'up';
+  app.innerHTML = `
+  <div class="auth-grid">
+    <aside class="auth-photo" aria-label="Analisador de Partidas">
+      <img src="${LOGIN_PHOTO}&w=1200" srcset="${LOGIN_PHOTO}&w=800 800w, ${LOGIN_PHOTO}&w=1200 1200w, ${LOGIN_PHOTO}&w=1800 1800w"
+        sizes="(max-width: 860px) 100vw, 50vw" alt="Rei branco iluminado sobre um tabuleiro de xadrez, com fundo escuro">
+      <div class="auth-brand"><img src="favicon.svg" alt="" width="36" height="36"><span>Analisador de Partidas</span></div>
+      <div class="auth-pitch">
+        <h1>Suas partidas, em qualquer tabuleiro.</h1>
+        <p>Analise com o Stockfish no computador e continue de onde parou no celular.</p>
+      </div>
+      <a class="auth-credit" href="${LOGIN_PHOTO_PAGE}" target="_blank" rel="noopener">Foto: Edwin Splisser · Unsplash</a>
+    </aside>
+    <main class="auth-side">
+      <form class="auth-box" id="auth-form" novalidate>
+        <header class="stack-sm">
+          <h2>${up ? 'Criar conta' : 'Entrar'}</h2>
+          <p class="muted">${up ? 'Crie uma conta para guardar suas partidas e usar as mesmas em todos os aparelhos.' : 'Entre para ver as suas partidas, livros e posições neste aparelho.'}</p>
+        </header>
+        <div class="seg" role="group" aria-label="Entrar ou criar conta">
+          <button type="button" data-mode="in" aria-pressed="${!up}">Entrar</button>
+          <button type="button" data-mode="up" aria-pressed="${up}">Criar conta</button>
+        </div>
+        <div class="field"><label class="label" for="auth-email">E-mail</label>
+          <input id="auth-email" class="input" type="email" autocomplete="email" inputmode="email" required placeholder="voce@exemplo.com" value="${esc(loginUi.email)}"></div>
+        <div class="field"><label class="label" for="auth-pass">Senha</label>
+          <div class="auth-pass"><input id="auth-pass" class="input" type="password" autocomplete="${up ? 'new-password' : 'current-password'}" required minlength="6" placeholder="${up ? 'pelo menos 6 caracteres' : 'sua senha'}">
+          <button type="button" class="btn btn-plain btn-sm" id="auth-show" aria-pressed="false" aria-controls="auth-pass">Mostrar</button></div></div>
+        <p class="small auth-msg" id="auth-msg" role="alert"></p>
+        <button type="submit" class="btn btn-primary btn-display" id="auth-go">${up ? 'Criar conta' : 'Entrar'}</button>
+        ${up ? '' : '<button type="button" class="btn btn-plain auth-forgot" id="auth-forgot">Esqueci minha senha</button>'}
+        <hr class="divider">
+        <div class="auth-skip"><button type="button" class="btn btn-plain" id="auth-skip">Usar sem conta neste aparelho</button>
+          <span class="small muted">As partidas ficam só aqui. Dá para entrar depois, nas Configurações.</span></div>
+      </form>
+    </main>
+  </div>`;
+
+  const msg = (t, ok) => { const m = $('#auth-msg'); m.textContent = t; m.classList.toggle('ok', !!ok); };
+  const busy = on => { for (const b of $$('button', app)) b.disabled = on; };
+  $('#auth-email').addEventListener('input', e => { loginUi.email = e.target.value; });
+  for (const b of $$('[data-mode]', app)) b.addEventListener('click', () => {
+    if (loginUi.mode === b.dataset.mode) return;
+    loginUi.mode = b.dataset.mode; viewEntrar(app); $('#auth-email').focus();
+  });
+  $('#auth-show').addEventListener('click', e => {
+    const inp = $('#auth-pass'), show = inp.type === 'password';
+    inp.type = show ? 'text' : 'password';
+    e.currentTarget.textContent = show ? 'Ocultar' : 'Mostrar';
+    e.currentTarget.setAttribute('aria-pressed', String(show));
+  });
+  $('#auth-form').addEventListener('submit', async e => {
+    e.preventDefault();
+    const email = $('#auth-email').value.trim(), pass = $('#auth-pass').value;
+    if (!/^\S+@\S+\.\S+$/.test(email)) { msg('Digite um e-mail válido.'); $('#auth-email').focus(); return; }
+    if (pass.length < 6) { msg(up ? 'A senha precisa ter pelo menos 6 caracteres.' : 'Digite a sua senha.'); $('#auth-pass').focus(); return; }
+    if (!sync.client) { msg('Ainda conectando ao servidor. Tente de novo em um instante.'); return; }
+    busy(true); msg(up ? 'Criando a conta…' : 'Entrando…', true);
+    try {
+      if (!up) { await syncSignIn(email, pass); toast('Bem-vindo de volta'); }
+      else if (await syncSignUp(email, pass)) toast('Conta criada');
+      else { busy(false); loginUi.mode = 'in'; viewEntrar(app); msg('Conta criada. Abra o link que chegou no seu e-mail para confirmar e depois entre aqui.', true); }
+      // Depois de entrar, o onAuthStateChange tira esta tela e sincroniza
+    } catch (err) { busy(false); msg(err.message); }
+  });
+  const forgot = $('#auth-forgot');
+  if (forgot) forgot.addEventListener('click', async () => {
+    const email = $('#auth-email').value.trim();
+    if (!/^\S+@\S+\.\S+$/.test(email)) { msg('Digite o seu e-mail acima e toque de novo em “Esqueci minha senha”.'); $('#auth-email').focus(); return; }
+    if (!sync.client) { msg('Ainda conectando ao servidor. Tente de novo em um instante.'); return; }
+    busy(true);
+    try { await syncResetPassword(email); msg('Enviamos um link para o seu e-mail. Abra-o neste aparelho para criar uma senha nova.', true); }
+    catch (err) { msg(err.message); }
+    busy(false);
+  });
+  $('#auth-skip').addEventListener('click', () => {
+    try { localStorage.setItem(SYNC_SKIP, '1'); } catch (e) { /* sem acesso */ }
+    render();
+  });
+  setTimeout(() => { const f = loginUi.email ? $('#auth-pass') : $('#auth-email'); if (f && matchMedia('(min-width: 861px)').matches) f.focus(); }, 50);
 }

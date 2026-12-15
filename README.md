@@ -13,7 +13,7 @@ Site para analisar partidas de xadrez direto no navegador, com o Stockfish. Feit
 - Sons minimalistas para os lances e a interface, sintetizados no navegador (dá para trocar o volume ou desligar)
 - Livros, estatísticas, dark mode e light mode
 - Backup automático: cópia no banco do navegador e, no Chrome/Edge, num arquivo numa pasta do seu computador
-- Sincronização entre aparelhos: entre com a sua conta e use as mesmas partidas no computador e no celular (Supabase; veja o [SINCRONIZACAO.md](SINCRONIZACAO.md))
+- Sincronização entre aparelhos: entre com a sua conta na tela de entrada e use as mesmas partidas no computador e no celular (Supabase; veja o [SINCRONIZACAO.md](SINCRONIZACAO.md))
 
 ## Como usar
 
@@ -27,4 +27,4 @@ Mais detalhes sobre a estrutura, as telas e o design system no [GUIA.md](GUIA.md
 
 ## Créditos
 
-Stockfish.js 19 (GPLv3) · chess.js 0.10.3 (BSD) · peças cburnett (CC BY-SA 3.0) · fonte Inter (Google Fonts) · Supabase JS (MIT) · som de página "Turning a page", de planish (pdsounds.org, via Wikimedia Commons, domínio público).
+Stockfish.js 19 (GPLv3) · chess.js 0.10.3 (BSD) · peças cburnett (CC BY-SA 3.0) · fonte Inter (Google Fonts) · Supabase JS (MIT) · foto da tela de entrada de Edwin Splisser (Unsplash) · som de página "Turning a page", de planish (pdsounds.org, via Wikimedia Commons, domínio público).
