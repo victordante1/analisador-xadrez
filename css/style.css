@@ -1407,3 +1407,8 @@ body.dragging, body.dragging * { cursor: grabbing !important; }
 }
 
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+
+/* Sincronização (Configurações) */
+.sync-err { color: var(--destructive); }
+.sync-err:empty { display: none; }
+#sync-form .row .btn { flex: 1 1 auto; }

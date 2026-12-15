@@ -24,6 +24,8 @@ const store = {
     try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { ok = false; }
     // Cada gravação também agenda a cópia de segurança (js/backup.js): banco do navegador + arquivo
     if (typeof backupNoteWrite === 'function' && k.startsWith('xa-')) backupNoteWrite(k, ok);
+    // ...e a sincronização com a conta, se estiver conectada (js/sync.js)
+    if (typeof syncNoteWrite === 'function') syncNoteWrite(k);
     return ok;
   },
 };
@@ -3154,7 +3156,7 @@ function viewConfig(app) {
   const last = sortedGames()[0];
   const swatch = (a, b) => Array.from({ length: 16 }, (_, i) => `<i style="background:${(Math.floor(i / 4) + (i % 4)) % 2 ? b : a}"></i>`).join('');
   app.innerHTML = `
-  <header class="page-head"><h1>Configurações</h1><p class="lead">Ajuste o motor de análise, o tabuleiro e os dados salvos no seu aparelho.</p></header>
+  <header class="page-head"><h1>Configurações</h1><p class="lead">Ajuste o motor de análise, o tabuleiro, a sincronização entre aparelhos e os dados salvos.</p></header>
   <div class="cfg-grid">
     <div class="stack" style="gap:24px">
       <section class="card stack"><h2>Perfil</h2>
@@ -3191,6 +3193,9 @@ function viewConfig(app) {
         <div class="opt"><div><b>Coordenadas nas bordas</b></div><label class="switch"><input type="checkbox" data-k="coords"${s.coords ? ' checked' : ''} aria-label="Coordenadas nas bordas"><span></span></label></div>
         <div class="field"><span class="label">Orientação padrão</span>
           <div class="seg" id="orient"><button type="button" data-o="white" aria-pressed="${s.orientation === 'white'}">Brancas embaixo</button><button type="button" data-o="mine" aria-pressed="${s.orientation === 'mine'}">Minha cor embaixo</button></div></div>
+      </section>
+      <section class="card stack"><h2>Sincronização</h2>
+        <div id="sync-panel"></div>
       </section>
       <section class="card stack"><h2>Dados</h2>
         <p class="small muted">${plural(state.games.length, 'partida', 'partidas')}, ${plural(state.positions.length, 'posição', 'posições')} e ${plural(state.books.length, 'livro', 'livros')} salvos neste navegador${last ? ' · última análise em ' + new Date(last.createdAt).toLocaleDateString('pt-BR', { day: '2-digit', month: 'short', year: 'numeric' }) : ''}</p>
@@ -3243,7 +3248,8 @@ function viewConfig(app) {
   const onKey = e => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); save(); } };
   document.addEventListener('keydown', onKey);
   const unbindBackup = bindBackupPanel($('#backup-panel'));
-  cleanup = () => { document.removeEventListener('keydown', onKey); unbindBackup(); };
+  const unbindSync = bindSyncPanel($('#sync-panel'));
+  cleanup = () => { document.removeEventListener('keydown', onKey); unbindBackup(); unbindSync(); };
   leaveGuard = {
     dirty: cfgDirty, stays: r => r.name === 'config', save: saveConfigDraft, discard: discardConfigDraft,
     title: 'Sair sem salvar as configurações?', text: 'Você mudou algumas configurações e ainda não salvou. Se sair agora, essas mudanças serão perdidas.',
@@ -3335,10 +3341,13 @@ if (typeof Chess !== 'function') {
   refreshSummaries();
   render();
   backupInit().then(restored => {
-    if (!restored) return;
-    applyTheme();
-    refreshSummaries();
-    render();
-    toast('Seu progresso foi restaurado do backup do navegador');
+    if (restored) {
+      applyTheme();
+      refreshSummaries();
+      render();
+      toast('Seu progresso foi restaurado do backup do navegador');
+    }
+    // Depois do backup local, a conta (js/sync.js): desce o que mudou em outros aparelhos e sobe o daqui
+    syncInit();
   });
 }

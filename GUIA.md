@@ -18,6 +18,9 @@ css/style.css     todo o visual; cores e fontes ficam nos tokens do :root
 js/data.js        peças (cburnett), tabela de aberturas e partida de exemplo
 js/online.js      busca de partidas no Lichess e no Chess.com (APIs públicas)
 js/backup.js      backup automático: banco do navegador (IndexedDB) e arquivo numa pasta
+js/config.js      endereço e chave pública do projeto Supabase (sincronização)
+js/sync.js        sincronização entre aparelhos: conta, envio e recebimento (Supabase)
+supabase/         schema.sql: a tabela e as regras de acesso do banco da sincronização
 js/sound.js       sons sintetizados na hora (Web Audio): peças e interface
 sounds/           gravações reais usadas pelo sound.js (página virando)
 js/analysis.js    leitura de PGN, classificação dos lances, precisão e fases
@@ -161,13 +164,24 @@ Por dentro: `LiveAnalyzer` em `js/engine.js` é um segundo Stockfish (separado d
 
 ## Onde os dados ficam
 
-Em três lugares, para o progresso não se perder (`js/backup.js`):
+Em cada aparelho, em três lugares, para o progresso não se perder (`js/backup.js`):
 
 1. **localStorage** do navegador (`xa-games`, `xa-books`, `xa-positions` e `xa-settings`): é de onde o app lê ao abrir.
 2. **Banco do navegador (IndexedDB)**: uma cópia completa (partidas, livros e configurações) feita sozinha a cada alteração. O site pede ao navegador armazenamento persistente para ele não apagar os dados sozinho. Ao abrir, se essa cópia for mais nova que o localStorage (dados limpos, armazenamento cheio, aba fechada no meio), ela é restaurada.
 3. **Arquivo numa pasta do seu computador** (Chrome e Edge): em **Configurações → Dados → Escolher pasta do backup**, o site passa a gravar `analisador-xadrez-backup.json` a cada alteração, mais uma cópia por dia (`analisador-xadrez-backup-AAAA-MM-DD.json`). Uma pasta sincronizada com o Google Drive ou o OneDrive leva a cópia para a nuvem. Se o navegador pedir permissão de novo numa próxima visita, aparece um aviso com o botão **Reativar**.
 
 Para recuperar tudo num navegador novo ou depois de limpar os dados: **Configurações → Importar base** com o arquivo de backup (traz partidas, livros e, se você ainda não tiver configurado seus nomes, as configurações).
+
+### Sincronização entre aparelhos
+
+Com a conta conectada (**Configurações → Sincronização**), as partidas, as posições, os livros, as configurações e a pontuação da revisão também ficam no Supabase, e o computador e o celular mostram os mesmos dados (`js/sync.js`). Como configurar: [SINCRONIZACAO.md](SINCRONIZACAO.md).
+
+- Cada partida e cada posição é uma linha da tabela `xa_items`; livros, configurações e revisão são um documento cada. Só sobe o que mudou: o app guarda a impressão digital (hash) da última versão sincronizada de cada item em `xa-sync-meta`.
+- Sincroniza alguns segundos depois de cada alteração, ao abrir o site, ao voltar para a aba, quando a internet volta e a cada minuto com a aba aberta. Sem internet, tudo continua funcionando e as alterações sobem depois.
+- Ao entrar pela primeira vez num aparelho, o que já está nele é juntado com o que está na conta (nada é apagado), e as configurações da conta passam a valer nele.
+- Se o mesmo item mudou em dois aparelhos antes de sincronizar: partidas, posições e configurações ficam com a última versão enviada; livros e revisão juntam os dois lados.
+- O que chega de outro aparelho redesenha a tela no Início, nos Livros, nas Estatísticas e nas Configurações; numa partida, numa análise ou na revisão, aparece na próxima tela.
+- Sair da conta não apaga nada deste aparelho; só para de sincronizar.
 
 Importar não apaga nada: uma partida que já existe é atualizada com a do arquivo, mas os comentários, as impressões e o selo que só existem aqui continuam. Cada registro do arquivo é conferido antes de entrar (tipos, ids, foto da capa, configurações); o que não estiver no formato que o próprio app exporta é descartado, para que um arquivo de outra pessoa não consiga pôr código na página.
 

@@ -13,10 +13,13 @@ Site para analisar partidas de xadrez direto no navegador, com o Stockfish. Feit
 - Sons minimalistas para os lances e a interface, sintetizados no navegador (dá para trocar o volume ou desligar)
 - Livros, estatísticas, dark mode e light mode
 - Backup automático: cópia no banco do navegador e, no Chrome/Edge, num arquivo numa pasta do seu computador
+- Sincronização entre aparelhos: entre com a sua conta e use as mesmas partidas no computador e no celular (Supabase; veja o [SINCRONIZACAO.md](SINCRONIZACAO.md))
 
 ## Como usar
 
-Abra o `index.html` no navegador. Se o motor não carregar, rode o `iniciar-servidor.bat` (precisa do Python) e acesse http://localhost:8000.
+Online: publique no GitHub Pages (passo a passo no [SINCRONIZACAO.md](SINCRONIZACAO.md)) e abra o endereço em qualquer aparelho.
+
+No computador: abra o `index.html` no navegador. Se o motor não carregar, rode o `iniciar-servidor.bat` (precisa do Python) e acesse http://localhost:8000.
 
 Precisa de internet: o chess.js, o Stockfish e a fonte vêm de CDNs. O Stockfish 19 completo vem do unpkg e tem ~95 MB: o primeiro carregamento demora; depois o navegador guarda o arquivo.
 
@@ -24,4 +27,4 @@ Mais detalhes sobre a estrutura, as telas e o design system no [GUIA.md](GUIA.md
 
 ## Créditos
 
-Stockfish.js 19 (GPLv3) · chess.js 0.10.3 (BSD) · peças cburnett (CC BY-SA 3.0) · fonte Inter (Google Fonts) · som de página "Turning a page", de planish (pdsounds.org, via Wikimedia Commons, domínio público).
+Stockfish.js 19 (GPLv3) · chess.js 0.10.3 (BSD) · peças cburnett (CC BY-SA 3.0) · fonte Inter (Google Fonts) · Supabase JS (MIT) · som de página "Turning a page", de planish (pdsounds.org, via Wikimedia Commons, domínio público).
