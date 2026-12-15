@@ -27,4 +27,4 @@ Mais detalhes sobre a estrutura, as telas e o design system no [GUIA.md](GUIA.md
 
 ## Créditos
 
-Stockfish.js 19 (GPLv3) · chess.js 0.10.3 (BSD) · peças cburnett (CC BY-SA 3.0) · fonte Inter (Google Fonts) · Supabase JS (MIT) · foto da tela de entrada de Edwin Splisser (Unsplash) · som de página "Turning a page", de planish (pdsounds.org, via Wikimedia Commons, domínio público).
+Stockfish.js 19 (GPLv3) · chess.js 0.10.3 (BSD) · peças cburnett (CC BY-SA 3.0) · fonte Inter (Google Fonts) · Supabase JS (MIT) · som de página "Turning a page", de planish (pdsounds.org, via Wikimedia Commons, domínio público).

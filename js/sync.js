@@ -447,30 +447,20 @@ function bindSyncPanel(box) {
 }
 
 /* ---------- Tela de entrada (foto à esquerda, conta à direita) ----------
-   Foto: Edwin Splisser (Unsplash, licença Unsplash), carregada direto do Unsplash. */
-const LOGIN_PHOTO = 'https://images.unsplash.com/photo-1678115995736-699ac9dc6b3f?auto=format&fit=crop&q=80';
-const LOGIN_PHOTO_PAGE = 'https://unsplash.com/photos/B3p3JYewIC8';
+   A foto fica no repositório (img/login.webp) e ocupa a coluna da esquerda sozinha, sem texto. */
 const loginUi = { mode: 'in', email: '' }; // 'in' (entrar) | 'up' (criar conta)
 function viewEntrar(app) {
   app.className = 'app auth';
   const up = loginUi.mode === 'up';
   app.innerHTML = `
   <div class="auth-grid">
-    <aside class="auth-photo" aria-label="Analisador de Partidas">
-      <img src="${LOGIN_PHOTO}&w=1200" srcset="${LOGIN_PHOTO}&w=800 800w, ${LOGIN_PHOTO}&w=1200 1200w, ${LOGIN_PHOTO}&w=1800 1800w"
-        sizes="(max-width: 860px) 100vw, 50vw" alt="Rei branco iluminado sobre um tabuleiro de xadrez, com fundo escuro">
-      <div class="auth-brand"><img src="favicon.svg" alt="" width="36" height="36"><span>Analisador de Partidas</span></div>
-      <div class="auth-pitch">
-        <h1>Suas partidas, em qualquer tabuleiro.</h1>
-        <p>Analise com o Stockfish no computador e continue de onde parou no celular.</p>
-      </div>
-      <a class="auth-credit" href="${LOGIN_PHOTO_PAGE}" target="_blank" rel="noopener">Foto: Edwin Splisser · Unsplash</a>
-    </aside>
+    <div class="auth-photo"><img src="img/login.webp" width="1080" height="1117" alt="" decoding="async"></div>
     <main class="auth-side">
-      <form class="auth-box" id="auth-form" novalidate>
-        <header class="stack-sm">
-          <h2>${up ? 'Criar conta' : 'Entrar'}</h2>
-          <p class="muted">${up ? 'Crie uma conta para guardar suas partidas e usar as mesmas em todos os aparelhos.' : 'Entre para ver as suas partidas, livros e posições neste aparelho.'}</p>
+      <form class="auth-box" id="auth-form" novalidate aria-labelledby="auth-title">
+        <div class="auth-logo"><img src="favicon.svg" alt="" width="44" height="44"><span>Analisador de Partidas</span></div>
+        <header class="auth-head">
+          <h1 id="auth-title">${up ? 'Crie sua conta' : 'Bem-vindo de volta'}</h1>
+          <p class="muted">${up ? 'Guarde suas partidas e use as mesmas no computador e no celular.' : 'Entre para ver suas partidas, livros e posições em qualquer aparelho.'}</p>
         </header>
         <div class="seg" role="group" aria-label="Entrar ou criar conta">
           <button type="button" data-mode="in" aria-pressed="${!up}">Entrar</button>
@@ -479,13 +469,13 @@ function viewEntrar(app) {
         <div class="field"><label class="label" for="auth-email">E-mail</label>
           <input id="auth-email" class="input" type="email" autocomplete="email" inputmode="email" required placeholder="voce@exemplo.com" value="${esc(loginUi.email)}"></div>
         <div class="field"><label class="label" for="auth-pass">Senha</label>
-          <div class="auth-pass"><input id="auth-pass" class="input" type="password" autocomplete="${up ? 'new-password' : 'current-password'}" required minlength="6" placeholder="${up ? 'pelo menos 6 caracteres' : 'sua senha'}">
-          <button type="button" class="btn btn-plain btn-sm" id="auth-show" aria-pressed="false" aria-controls="auth-pass">Mostrar</button></div></div>
+          <div class="auth-pass"><input id="auth-pass" class="input" type="password" autocomplete="${up ? 'new-password' : 'current-password'}" required minlength="6" placeholder="${up ? 'pelo menos 6 caracteres' : 'sua senha'}" aria-describedby="auth-msg">
+          <button type="button" class="btn btn-plain btn-sm" id="auth-show" aria-pressed="false" aria-controls="auth-pass">Mostrar</button></div>
+          ${up ? '' : '<button type="button" class="btn btn-plain btn-sm auth-forgot" id="auth-forgot">Esqueci minha senha</button>'}</div>
         <p class="small auth-msg" id="auth-msg" role="alert"></p>
         <button type="submit" class="btn btn-primary btn-display" id="auth-go">${up ? 'Criar conta' : 'Entrar'}</button>
-        ${up ? '' : '<button type="button" class="btn btn-plain auth-forgot" id="auth-forgot">Esqueci minha senha</button>'}
-        <hr class="divider">
-        <div class="auth-skip"><button type="button" class="btn btn-plain" id="auth-skip">Usar sem conta neste aparelho</button>
+        <div class="auth-skip"><span class="auth-or" aria-hidden="true">ou</span>
+          <button type="button" class="btn btn-plain" id="auth-skip">Usar sem conta neste aparelho</button>
           <span class="small muted">As partidas ficam só aqui. Dá para entrar depois, nas Configurações.</span></div>
       </form>
     </main>
