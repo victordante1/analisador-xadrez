@@ -82,7 +82,7 @@ const SEC_PER_POS = { 8: 0.04, 10: 0.06, 12: 0.1, 14: 0.2, 16: 0.6, 18: 1.3, 20:
 const BOARD_THEMES = [['normal', 'Normal', '#ebe4cc', '#4f8b5d'], ['claro', 'Claro', '#f4f0e2', '#a8c8a2'], ['contraste', 'Contraste', '#e8e1c8', '#2f6e40']];
 /* Motor que analisou uma partida. Análises antigas, de antes de registrar o motor, foram feitas com o Stockfish 10. */
 const engineOf = r => (r && r.engine ? ENGINE_LABEL[r.engine] || r.engine : 'Stockfish 10');
-const DEFAULTS = { username: '', lichess: '', chesscom: '', depth: 12, arrow: true, evalbar: true, theme: 'normal', coords: true, orientation: 'mine', appearance: 'dark', live: true, sound: 'all', volume: 70 };
+const DEFAULTS = { username: '', lichess: '', chesscom: '', depth: 12, arrow: true, evalbar: true, feedback: true, noEngine: false, theme: 'normal', coords: true, orientation: 'mine', appearance: 'dark', live: true, sound: 'all', volume: 70 };
 
 /* ---------- Dados de fora ----------
    Partidas, livros, posições e configurações também chegam de bases importadas (JSON), do backup e do
@@ -139,7 +139,7 @@ function cleanSettings(src, base = DEFAULTS) {
   const s = { ...DEFAULTS, ...base };
   if (!isObj(src)) return s;
   for (const k of ['username', 'lichess', 'chesscom']) if (typeof src[k] === 'string') s[k] = src[k].trim().slice(0, 80);
-  for (const k of ['arrow', 'evalbar', 'coords', 'live']) if (typeof src[k] === 'boolean') s[k] = src[k];
+  for (const k of ['arrow', 'evalbar', 'feedback', 'noEngine', 'coords', 'live']) if (typeof src[k] === 'boolean') s[k] = src[k];
   const pick = (k, list) => { if (list.includes(src[k])) s[k] = src[k]; };
   pick('theme', BOARD_THEMES.map(t => t[0])); // temas antigos (azuis), que não existem mais, ficam no Normal
   pick('orientation', ['mine', 'white']);
@@ -1088,6 +1088,31 @@ let liveSF = null;
 /* Chave de posição: peças, vez, roques e en passant (ignora os contadores de lances). */
 const fkey = fen => fen.split(' ').slice(0, 4).join(' ');
 
+/* O que a análise mostra do motor. "Análise sem motor" (noEngine) esconde tudo o que vem do Stockfish
+   (barra, seta, notas dos lances, lances-chave, motor ao vivo e os números da aba Detalhes), para
+   pensar sozinho sem "pescar" lances. As outras chaves ligam e desligam cada parte. */
+function engineView() {
+  const s = state.settings, off = !!s.noEngine;
+  return { off, evalbar: !off && s.evalbar, arrow: !off && s.arrow, feedback: !off && s.feedback !== false, live: !off && s.live !== false };
+}
+const ENGINE_OPTS = [
+  ['evalbar', 'Barra de avaliação', 'A vantagem ao lado do tabuleiro.'],
+  ['arrow', 'Seta do melhor lance', 'Desenha no tabuleiro o lance sugerido.'],
+  ['feedback', 'Feedback dos lances', 'A nota de cada lance, no tabuleiro, no histórico e no cartão do lance.'],
+  ['live', 'Stockfish ao vivo', 'As melhores continuações enquanto você testa lances.'],
+];
+function engineBarHTML(E) {
+  return `<div class="eng-bar${E.off ? ' off' : ''}">
+    <label class="eng-off"><span class="eng-off-txt"><b>Análise sem motor</b><span>${E.off ? 'As avaliações estão escondidas' : 'Esconde avaliações e sugestões'}</span></span>
+      <span class="switch"><input type="checkbox" id="eng-off"${E.off ? ' checked' : ''} aria-label="Análise sem motor"><span></span></span></label>
+    <div class="eng-opts-wrap">
+      <button type="button" class="btn btn-soft btn-sm" id="eng-opts" aria-expanded="false" aria-controls="eng-pop"${E.off ? ' disabled title="Desligue a análise sem motor para escolher o que aparece"' : ''}>Exibir</button>
+      <div class="eng-pop glass" id="eng-pop" role="group" aria-label="O que mostrar na análise" hidden>
+        ${ENGINE_OPTS.map(([k, l, d]) => `<label class="opt"><div><b>${l}</b><span>${d}</span></div><span class="switch"><input type="checkbox" data-eng="${k}"${E[k] ? ' checked' : ''} aria-label="${l}"><span></span></span></label>`).join('')}
+      </div>
+    </div>
+  </div>`;
+}
 function viewPartida(app, route) {
   // #/posicao/<id>: uma posição salva no mesmo tabuleiro de análise (sem lances da partida, sem Detalhes)
   const posMode = route.name === 'posicao';
@@ -1131,13 +1156,16 @@ function viewPartida(app, route) {
   const keyPlies = rows.map((r, i) => (KEY_CLASSES.includes(r.cls) ? i + 1 : null)).filter(v => v != null);
   // Numeração dos lances testados numa posição: segue o FEN (ex.: 23… se começa com as pretas no lance 23)
   const P0 = posMode ? ((+g.fens[0].split(' ')[5] || 1) - 1) * 2 + (g.fens[0].split(' ')[1] === 'b' ? 1 : 0) : 0;
+  const E = engineView();
+  // Sem o feedback, o histórico e os lances atuais não mostram as notas (nem os lances-chave)
+  const rowsShown = E.feedback ? rows : [];
 
   app.className = 'app wide';
   app.innerHTML = `<div class="review">
     <div class="board-col">
       <div class="player-strip" id="ps-top"></div>
-      <div class="board-row"${state.settings.evalbar ? '' : ' style="grid-template-columns:minmax(0,1fr)"'}>
-        <div class="evalbar" id="rv-evalbar"${state.settings.evalbar ? '' : ' hidden'}><i></i><small></small></div>
+      <div class="board-row"${E.evalbar ? '' : ' style="grid-template-columns:minmax(0,1fr)"'}>
+        <div class="evalbar" id="rv-evalbar"${E.evalbar ? '' : ' hidden'}><i></i><small></small></div>
         <div class="board-wrap"><div id="rv-board"></div></div>
       </div>
       <div class="player-strip" id="ps-bot"></div>
@@ -1149,15 +1177,16 @@ function viewPartida(app, route) {
     : `<a role="tab" class="tab" href="#/partida/${esc(id)}" aria-selected="${tab === 'revisao'}">${icon('review')}<span>Revisão</span></a>
         <a role="tab" class="tab" href="#/partida/${esc(id)}/detalhes" aria-selected="${tab === 'detalhes'}">${icon('info')}<span>Detalhes</span></a>`}
       </div>
+      ${engineBarHTML(E)}
       ${live ? `<p class="small muted">${job.running ? `Resultado parcial · análise em andamento (${jobPct()}%) · <a href="#/analisando">ver progresso</a>` : 'Resultado parcial da última análise.'}</p>` : ''}
       <div id="rv-content" class="panel"></div>
       <div class="playback">
         <div class="ctrls">
           <button class="ctrl" data-go="first" title="Início (Home)" aria-label="Início">${icon('first')}</button>
-          <button class="ctrl" data-go="prevKey" title="Lance-chave anterior" aria-label="Lance-chave anterior">${icon('prevKey')}</button>
+          ${E.feedback ? `<button class="ctrl" data-go="prevKey" title="Lance-chave anterior" aria-label="Lance-chave anterior">${icon('prevKey')}</button>` : ''}
           <button class="ctrl" data-go="prev" title="Lance anterior (←)" aria-label="Lance anterior">${icon('prev')}</button>
           <button class="ctrl" data-go="next" title="Próximo lance (→)" aria-label="Próximo lance">${icon('next')}</button>
-          <button class="ctrl" data-go="nextKey" title="Próximo lance-chave" aria-label="Próximo lance-chave">${icon('nextKey')}</button>
+          ${E.feedback ? `<button class="ctrl" data-go="nextKey" title="Próximo lance-chave" aria-label="Próximo lance-chave">${icon('nextKey')}</button>` : ''}
           <button class="ctrl" data-go="last" title="Fim (End)" aria-label="Fim">${icon('last')}</button>
         </div>
         <div class="tools">
@@ -1179,28 +1208,28 @@ function viewPartida(app, route) {
     content.innerHTML = `
       <div class="cur-moves" id="rv-cur"></div>
       ${posMode ? '<div class="pos-card" id="pos-card"></div>' : `<div class="opening-line">${icon('info')}<span>${esc(g.opening)}${g.bookLen ? ` · teoria até o lance ${Math.ceil(g.bookLen / 2)}` : ''}${rec.depth ? ` · profundidade ${esc(rec.depth)}` : ''} · ${esc(engineOf(rec))}</span></div>`}
-      <div class="live" id="rv-live">
-        <div class="live-head"><span class="live-dot" id="live-dot"></span><h3 id="live-name">Stockfish ao vivo</h3><span class="small muted num" id="live-depth"></span>
-          <label class="switch"><input type="checkbox" id="live-toggle"${state.settings.live !== false ? ' checked' : ''} aria-label="Stockfish ao vivo"><span></span></label></div>
+      <div class="live" id="rv-live"${E.live ? '' : ' hidden'}>
+        <div class="live-head"><span class="live-dot" id="live-dot"></span><h3 id="live-name">Stockfish ao vivo</h3><span class="small muted num" id="live-depth"></span></div>
         <div class="live-lines" id="live-lines"></div>
       </div>
       <div class="verdict" id="rv-verdict"></div>
       ${live || posMode ? '' : '<div class="note-card" id="rv-note"></div>'}
-      ${posMode ? '' : `<button class="btn btn-primary btn-block btn-key" id="rv-key"${keyPlies.length ? '' : ' disabled'}>${icon('key')} ${keyPlies.length ? 'Próximo lance-chave' : 'Nenhum erro encontrado'}</button>
-      <div class="history" id="rv-hist">${historyHTML(g, rows, live ? null : rec.notes)}</div>`}`;
+      ${posMode ? '' : `${E.feedback ? `<button class="btn btn-primary btn-block btn-key" id="rv-key"${keyPlies.length ? '' : ' disabled'}>${icon('key')} ${keyPlies.length ? 'Próximo lance-chave' : 'Nenhum erro encontrado'}</button>` : ''}
+      <div class="history" id="rv-hist">${historyHTML(g, rowsShown, live ? null : rec.notes)}</div>`}`;
   } else {
-    content.innerHTML = detailsHTML(rec, a) + (live ? '' : `<div class="card stack notes-card" id="rv-notes"></div>`);
+    content.innerHTML = (E.off ? noEngineDetailsHTML(rec, a) : detailsHTML(rec, a)) + (live ? '' : `<div class="card stack notes-card" id="rv-notes"></div>`);
   }
 
   const canPlay = tab === 'revisao'; // lances testados só na aba Revisão
   const gradeDepth = rec.depth || 12; // mesma profundidade da análise, para as notas serem comparáveis
-  const liveOn = () => state.settings.live !== false;
+  const liveOn = () => E.live;
   const ui = {
     sel: null, targets: [], drag: null, hover: null, returning: null, dropped: false, // jogar no tabuleiro
     marks: { squares: [], arrows: [] }, rdrag: null, // marcações do botão direito
     shownFen: null, badgeKey: '', // o que está desenhado (para animar a próxima mudança)
     live: null, liveKey: null, liveDone: false, arrow: null, error: null,
     noteEdit: false, notePly: undefined, // comentário do lance
+    reveal: null, // análise sem motor: lance cuja nota a pessoa pediu para ver
   };
 
   /* ---------- Posição exibida ---------- */
@@ -1277,10 +1306,10 @@ function viewPartida(app, route) {
       squares: ui.marks.squares,
       arrows: rd && rd.to !== rd.from ? [...ui.marks.arrows, { from: rd.from, to: rd.to, color: rd.color || 'o', preview: true }] : ui.marks.arrows,
     };
-    // Contra o computador as dicas ficam escondidas: sem seta do melhor lance e sem a nota no tabuleiro
-    if (rv.game) badge = null;
+    // Contra o computador (ou sem o feedback) as dicas ficam escondidas: sem seta e sem a nota no tabuleiro
+    if (rv.game || !E.feedback) badge = null;
     $('#rv-board').innerHTML = boardSVG(fen, {
-      flip: rv.flip, last, best: state.settings.arrow && !rv.game ? best : null, coords: state.settings.coords, badge, popBadge,
+      flip: rv.flip, last, best: E.arrow && !rv.game ? best : null, coords: state.settings.coords, badge, popBadge,
       playable: canPlay, sel: ui.sel, targets: ui.targets, marks,
       held: ui.drag ? ui.drag.from : ui.returning, hover: dragging ? ui.hover : null,
     });
@@ -1338,7 +1367,7 @@ function viewPartida(app, route) {
     v.nodes.forEach((n, i) => {
       const ply = P0 + v.base + i + 1;
       const num = n.color === 'w' ? `${Math.ceil(ply / 2)}.` : i === 0 ? `${Math.ceil(ply / 2)}…` : '';
-      const gr = n.grade;
+      const gr = E.feedback ? n.grade : null;
       moves += `${num ? `<em>${num}</em>` : ''}<button class="mv${v.idx === i + 1 ? ' on' : ''}" data-v="${i + 1}">${clsDot(gr)}${esc(n.san)}${gr && CLS_SYM[gr.cls] ? `<sup class="s-${gr.cls}">${CLS_SYM[gr.cls]}</sup>` : ''}</button>`;
     });
     const verb = rv.game ? 'Jogando contra o computador' : 'Testando';
@@ -1347,6 +1376,7 @@ function viewPartida(app, route) {
   };
   const varVerdictHTML = () => {
     const v = rv.var;
+    if (!E.feedback) return noFeedbackHTML();
     if (v.idx === 0) {
       return `<div class="verdict-head"><span class="vbadge">${icon('pawn')}</span><h3>Teste seus lances</h3></div>
         <p class="desc">Clique ou arraste uma peça para jogar. Cada lance é avaliado como na análise da partida.</p>`;
@@ -1358,6 +1388,22 @@ function viewPartida(app, route) {
     }
     const before = rv.cache.get(fkey(varFen(v.idx - 1))), after = rv.cache.get(fkey(n.fen));
     return verdictCard({ cls: gr.cls, num, san: n.san, bs: uciToSan(varFen(v.idx - 1), gr.best), e0: before, e1: after, acc: gr.acc, wb: gr.wb, wa: gr.wa, tested: true });
+  };
+
+  /* Sem o feedback: no lugar do cartão do lance, um lembrete (e, sem motor, a opção de ver só este lance) */
+  const noFeedbackHTML = () => {
+    if (!E.off) return '';
+    const canReveal = !rv.var && !posMode && rv.ply > 0 && rows[rv.ply - 1];
+    return `<div class="verdict-head"><span class="vbadge">${icon('bulb')}</span><h3>Análise sem motor</h3></div>
+      <p class="desc">Pense em cada posição por conta própria: as avaliações, a seta e as notas dos lances estão escondidas. Teste ideias no tabuleiro à vontade.</p>
+      ${canReveal ? `<button type="button" class="btn btn-soft btn-sm" data-act="reveal">${icon('review')} Ver a nota deste lance</button>` : ''}`;
+  };
+  const verdictNow = () => {
+    if (rv.game) return gameCardHTML();
+    if (rv.var) return varVerdictHTML();
+    if (posMode) return E.off ? noFeedbackHTML() : posVerdictHTML();
+    if (E.feedback || (E.off && ui.reveal === rv.ply)) return verdictHTML(a, rv.ply);
+    return noFeedbackHTML();
   };
 
   /* ---------- Posição salva ---------- */
@@ -1711,9 +1757,11 @@ function viewPartida(app, route) {
     dis.nextKey = !!rv.game || !keyPlies.some(k => k > ply);
     for (const [k, d] of Object.entries(dis)) { const b = $(`[data-go="${k}"]`); if (b) b.disabled = d; }
     if (tab === 'revisao') {
-      $('#rv-cur').innerHTML = v ? varLineHTML() : posMode ? posCurHTML() : curMovesHTML(g, rows, ply);
-      $('#rv-verdict').innerHTML = rv.game ? gameCardHTML() : v ? varVerdictHTML() : posMode ? posVerdictHTML() : verdictHTML(a, ply);
-      $('#rv-live').hidden = !!rv.game;
+      $('#rv-cur').innerHTML = v ? varLineHTML() : posMode ? posCurHTML() : curMovesHTML(g, rowsShown, ply);
+      if (ui.reveal !== rv.ply || v) ui.reveal = null; // "ver a nota" vale só para o lance em que foi pedido
+      $('#rv-verdict').innerHTML = verdictNow();
+      $('#rv-verdict').hidden = !$('#rv-verdict').innerHTML.trim();
+      $('#rv-live').hidden = !!rv.game || !E.live;
       for (const b of $$('#rv-hist .mv.on')) b.classList.remove('on');
       const cur = $(`#rv-hist .mv[data-i="${ply}"]`);
       if (cur) {
@@ -1751,6 +1799,13 @@ function viewPartida(app, route) {
     const vm = e.target.closest('.mv[data-v]');
     if (vm) return varGo(+vm.dataset.v);
     if (e.target.closest('[data-act="exit-var"]')) return go(rv.var ? rv.var.base : rv.ply);
+    if (e.target.closest('[data-act="reveal"]')) { ui.reveal = rv.ply; $('#rv-verdict').innerHTML = verdictNow(); return; }
+    if (e.target.closest('#eng-opts')) {
+      const pop = $('#eng-pop'), open = pop.hidden;
+      pop.hidden = !open; e.target.closest('#eng-opts').setAttribute('aria-expanded', String(open));
+      if (open) pop.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); // no celular o menu pode abrir abaixo da dobra
+      return;
+    }
     const pv = e.target.closest('[data-pv]');
     if (pv) { const u = pv.dataset.pv; return doMove(u.slice(0, 2), u.slice(2, 4), u[4]); }
     const c = e.target.closest('[data-go]');
@@ -1786,14 +1841,23 @@ function viewPartida(app, route) {
       }
     }
   });
+  /* Análise sem motor e o que mostrar: muda a configuração e redesenha a tela (no mesmo lance) */
   $('.review', app).addEventListener('change', e => {
-    if (e.target.id !== 'live-toggle') return;
-    state.settings.live = e.target.checked;
-    store.set('xa-settings', state.settings);
-    if (!e.target.checked && liveSF) liveSF.stop();
-    startLive();
-    if (rv.var) $('#rv-verdict').innerHTML = varVerdictHTML();
+    const t = e.target;
+    if (t.id === 'eng-off') state.settings.noEngine = t.checked;
+    else if (t.dataset.eng) state.settings[t.dataset.eng] = t.checked;
+    else return;
+    if (liveSF) liveSF.stop();
+    const reopen = !!t.dataset.eng; // trocando uma opção, o menu continua aberto
+    saveSettings();
+    render();
+    if (reopen && $('#eng-pop')) { $('#eng-pop').hidden = false; $('#eng-opts').setAttribute('aria-expanded', 'true'); const k = $(`[data-eng="${t.dataset.eng}"]`); if (k) k.focus(); }
+    else if ($('#eng-off')) $('#eng-off').focus();
+    if (t.id === 'eng-off') toast(t.checked ? 'Análise sem motor: avaliações escondidas' : 'Motor de volta');
   });
+  // Fecha o menu "Exibir" ao clicar fora ou com Esc
+  const onDocClick = e => { const pop = $('#eng-pop'); if (pop && !pop.hidden && !e.target.closest('.eng-opts-wrap')) { pop.hidden = true; $('#eng-opts').setAttribute('aria-expanded', 'false'); } };
+  document.addEventListener('click', onDocClick);
 
   /* ---------- Tabuleiro: jogar (clicar ou arrastar) e marcar com o botão direito ---------- */
   const boardEl = $('#rv-board');
@@ -2017,6 +2081,7 @@ function viewPartida(app, route) {
     else if (e.key === 'ArrowRight') { e.preventDefault(); step(1); }
     else if (e.key === 'Home') { e.preventDefault(); if (rv.game) varGo(0); else go(0); }
     else if (e.key === 'End') { e.preventDefault(); if (rv.game) varGo(rv.var.nodes.length); else go(nPos); }
+    else if (e.key === 'Escape' && $('#eng-pop') && !$('#eng-pop').hidden) { $('#eng-pop').hidden = true; $('#eng-opts').setAttribute('aria-expanded', 'false'); $('#eng-opts').focus(); }
     else if (e.key === 'Escape') { ui.sel = null; ui.targets = []; ui.marks = { squares: [], arrows: [] }; drawBoard(); }
   };
   document.addEventListener('keydown', onKey);
@@ -2029,11 +2094,11 @@ function viewPartida(app, route) {
       el.addEventListener('pointerdown', ev2 => { pick(ev2); el.setPointerCapture(ev2.pointerId); });
       el.addEventListener('pointermove', ev2 => { if (ev2.buttons) pick(ev2); });
     }
-    ro = new ResizeObserver(() => drawDetailsChart(a, rv.ply));
-    ro.observe(box);
+    if (box) { ro = new ResizeObserver(() => drawDetailsChart(a, rv.ply)); ro.observe(box); } // sem motor não há gráficos
   }
   cleanup = () => {
     document.removeEventListener('keydown', onKey);
+    document.removeEventListener('click', onDocClick);
     if (ro) ro.disconnect();
     if (raf) cancelAnimationFrame(raf);
     if (ui.drag && ui.drag.ghost) { ui.drag.alive = false; ui.drag.ghost.remove(); }
@@ -2189,6 +2254,13 @@ function detailsHTML(rec, a) {
       ${phase('open')}${phase('mid')}${phase('end')}
     </div>
     ${impulseHTML(a)}`;
+}
+/* Aba Detalhes na análise sem motor: só o que não vem do Stockfish (o título e os comentários) */
+function noEngineDetailsHTML(rec, a) {
+  const h = a.g.headers;
+  return `<div class="game-title"><b>${esc(nameOf(h, 'w'))} × ${esc(nameOf(h, 'b'))}</b><span>${esc(h.Result || '*')} · ${esc(a.g.opening)}${h.Event && h.Event !== '?' ? ' · ' + esc(h.Event) : ''}${h.Date && !/\?/.test(h.Date) ? ' · ' + esc(fmtDate(h.Date)) : ''}</span></div>
+    <div class="card stack" style="padding:20px;gap:8px"><h3 style="font-size:15px">Análise sem motor</h3>
+      <p class="small muted">A precisão, o gráfico de avaliação, os erros e os lances impulsivos ficam escondidos para não entregar onde estão os lances-chave. Desligue a análise sem motor, no alto, para vê-los.</p></div>`;
 }
 /* Cartão "Lances impulsivos": contagem por jogador e o tempo de cada lance (js/analysis.js: impulseOf) */
 function impulseHTML(a) {
@@ -3215,8 +3287,7 @@ function viewConfig(app) {
       </section>
       <section class="card stack"><h2>Motor de análise</h2>
         <div class="field"><label class="label" for="c-depth">Profundidade padrão</label><select id="c-depth" class="select" data-k="depth">${DEPTHS.map(([v, l]) => `<option value="${v}"${v === +s.depth ? ' selected' : ''}>${l}</option>`).join('')}</select></div>
-        <div class="opt"><div><b>Mostrar seta do melhor lance</b><span>Desenha no tabuleiro o lance sugerido pelo motor.</span></div><label class="switch"><input type="checkbox" data-k="arrow"${s.arrow ? ' checked' : ''} aria-label="Mostrar seta do melhor lance"><span></span></label></div>
-        <div class="opt"><div><b>Barra de avaliação</b><span>Exibe a vantagem ao lado do tabuleiro.</span></div><label class="switch"><input type="checkbox" data-k="evalbar"${s.evalbar ? ' checked' : ''} aria-label="Barra de avaliação"><span></span></label></div>
+        <p class="small muted">A seta do melhor lance, a barra de avaliação, o feedback dos lances, o Stockfish ao vivo e a <b>análise sem motor</b> ficam na própria análise, no alto do painel da direita.</p>
       </section>
     </div>
     <div class="stack" style="gap:24px">

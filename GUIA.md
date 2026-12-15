@@ -87,6 +87,14 @@ Na folha de rosto de qualquer livro, **Revisar livro** (`#/revisao/<id>`, códig
 - Escolha 5, 10, 20 ou todas as perguntas. No fim aparecem acertos, pontos, maior sequência e recorde, com links para cada lance na partida.
 - O progresso fica em `xa-revisao` (recorde, última rodada e perguntas erradas). As erradas voltam primeiro na rodada seguinte, e dá para refazer só elas.
 
+## Análise sem motor e o que aparece na análise
+
+No alto do painel da direita (nas abas Revisão e Detalhes) fica a chave **Análise sem motor** e o menu **Exibir** (`engineView()` em `js/app.js`).
+
+- **Exibir** liga e desliga cada parte: **barra de avaliação**, **seta do melhor lance**, **feedback dos lances** (a nota no tabuleiro, as marcas no histórico, o cartão do lance e os lances-chave) e **Stockfish ao vivo**. Ficam salvas nas configurações (`evalbar`, `arrow`, `feedback`, `live`) e sincronizam entre aparelhos.
+- **Análise sem motor** (`noEngine`) esconde tudo isso de uma vez, sem mexer nas escolhas do Exibir, para estudar a partida sem "pescar" lances: sem barra, seta, notas, lances-chave, motor ao vivo e, na aba Detalhes, sem precisão, gráficos e erros. Os lances testados no tabuleiro também não recebem nota. No cartão do lance aparece **Ver a nota deste lance**, que mostra só a nota do lance atual e some ao mudar de lance.
+- Jogar contra o computador continua funcionando nos dois modos.
+
 ## Lances impulsivos
 
 Na aba **Detalhes**, o cartão **Lances impulsivos** conta, para cada jogador, os lances feitos em menos de 10 segundos (`IMPULSE_SEC` em `js/analysis.js`) e quantos deles viraram imprecisão ou erro. Embaixo, um gráfico mostra o tempo de cada lance (brancas para cima, pretas para baixo, em escala de raiz): laranja é impulsivo, vermelho é impulsivo que virou erro, e a faixa tracejada marca os 10 s. Clique ou arraste no gráfico para navegar, como no de avaliação.
@@ -104,6 +112,8 @@ Na aba **Detalhes**, o cartão **Lances impulsivos** conta, para cada jogador, o
 ## Configurações
 
 As mudanças só valem ao clicar em **Salvar configurações** (ou Ctrl+S). Aparência e tema do tabuleiro aparecem na hora como prévia. Ao sair da tela com mudanças pendentes, o site pergunta antes; ao fechar ou recarregar a aba, o navegador avisa.
+
+A seta do melhor lance, a barra de avaliação, o feedback dos lances, o Stockfish ao vivo e a análise sem motor não ficam aqui: ficam na própria análise (veja "Análise sem motor e o que aparece na análise").
 
 ## Sons
 

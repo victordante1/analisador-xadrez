@@ -1462,3 +1462,17 @@ body.auth-page .navbar { display: none; }
 .imp-err { color: var(--c-blunder); font-weight: 600; }
 .time-chart { height: 120px; }
 .imp-side .big small { white-space: nowrap; }
+
+/* ---------- Análise: "Análise sem motor" e o menu "Exibir" (no alto do painel da direita) ---------- */
+.eng-bar { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-4); border-radius: var(--r-lg); background: var(--fill-4); transition: background var(--dur) var(--ease); }
+.eng-bar.off { background: var(--tint-fill); }
+.eng-off { flex: 1; display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); cursor: pointer; }
+.eng-off-txt { display: grid; }
+.eng-off-txt b { font: var(--t-subhead) var(--font-body); font-weight: 600; }
+.eng-off-txt span { font: var(--t-caption-1) var(--font-body); color: var(--label-2); }
+.eng-bar .switch, .eng-pop .switch { display: inline-block; }
+.eng-opts-wrap { position: relative; }
+.eng-pop { scroll-margin-bottom: calc(var(--navbar-space, 96px) + 8px); position: absolute; right: 0; top: calc(100% + var(--sp-2)); z-index: 30; width: min(340px, 86vw); display: grid; padding: var(--sp-2) var(--sp-4); border-radius: var(--r-lg); }
+.eng-pop .opt { padding: var(--sp-2) 0; cursor: pointer; }
+.eng-pop .opt + .opt { border-top: 1px solid var(--separator); }
+.eng-pop .opt b { font: var(--t-subhead) var(--font-body); font-weight: 600; color: var(--label); }
