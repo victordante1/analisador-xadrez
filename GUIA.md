@@ -88,6 +88,10 @@ Na folha de rosto de qualquer livro, **Revisar livro** (`#/revisao/<id>`, códig
 - Escolha 5, 10, 20 ou todas as perguntas. No fim aparecem acertos, pontos, maior sequência e recorde, com links para cada lance na partida.
 - O progresso fica em `xa-revisao` (recorde, última rodada e perguntas erradas). As erradas voltam primeiro na rodada seguinte, e dá para refazer só elas.
 
+## Promoção do peão
+
+Quando um peão chega à última fileira (na análise, ao fazer os lances, contra o computador ou na revisão do livro), abre uma coluna em cima da casa de promoção, como no Lichess (`promotionPicker` em `js/board.js`): a dama fica na própria casa e, para dentro do tabuleiro, vêm cavalo, torre e bispo. Com o tabuleiro girado, a coluna sobe em vez de descer. Clique na peça (ou ↑ ↓ e Enter); clique fora ou Esc cancela o lance.
+
 ## Publicação e uso offline
 
 O `sw.js` (service worker) pede de novo ao servidor cada arquivo do site a cada abertura (um 304 rápido quando não mudou). O GitHub Pages guarda os arquivos em cache por 10 minutos, um por um, e sem isso uma versão nova podia carregar misturada com arquivos antigos. Sem internet, ele entrega a última cópia: o app abre, e as partidas, os livros e a revisão funcionam; a análise com o Stockfish, a busca de partidas e a sincronização esperam a conexão. As bibliotecas das CDNs (chess.js, Supabase, fonte, Stockfish) ficam guardadas e se atualizam em segundo plano. A lista `CORE` do `sw.js` diz o que é guardado já na instalação; ao mudar algo que quebre o cache antigo, troque o nome em `CACHE`.

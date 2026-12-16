@@ -1601,7 +1601,7 @@ function viewPartida(app, route) {
     if (!piece) return false;
     if (!promo && piece.type === 'p' && (to[1] === '8' || to[1] === '1')) {
       if (!c.moves({ square: from, verbose: true }).some(m => m.to === to)) return false;
-      askPromotion(piece.color).then(p => { if (p) doMove(from, to, p); else drawBoard(); });
+      askPromotion(piece.color, to).then(p => { if (p) doMove(from, to, p); else drawBoard(); });
       return true;
     }
     const mv = c.move({ from, to, promotion: promo || 'q' });
@@ -1717,17 +1717,7 @@ function viewPartida(app, route) {
     refresh();
     toast('Partida encerrada. Os lances seguem na variante para analisar.');
   };
-  const askPromotion = color => new Promise(res => {
-    const el = document.createElement('div');
-    el.className = 'promo';
-    el.innerHTML = `<div class="promo-box glass" role="dialog" aria-label="Promover o peão para">${['q', 'r', 'b', 'n'].map(p =>
-      `<button type="button" data-p="${p}" aria-label="${{ q: 'Dama', r: 'Torre', b: 'Bispo', n: 'Cavalo' }[p]}"><img src="${PIECES[color + p.toUpperCase()]}" alt=""></button>`).join('')}</div>`;
-    const done = p => { el.remove(); res(p); };
-    el.addEventListener('click', e => { const b = e.target.closest('[data-p]'); done(b ? b.dataset.p : null); });
-    el.addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); done(null); } });
-    $('.board-wrap', app).appendChild(el);
-    $('button', el).focus();
-  });
+  const askPromotion = (color, to) => promotionPicker($('.board-wrap', app), color, to, rv.flip);
 
   /* ---------- Stockfish ao vivo ---------- */
   const pvSan = (fen, pv) => {

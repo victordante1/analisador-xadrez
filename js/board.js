@@ -244,3 +244,37 @@ function timeChartSVG(imp, total, ply, opts = {}) {
   if (ply != null) h += `<line x1="${x(ply)}" x2="${x(ply)}" y1="0" y2="${H}" stroke="var(--primary)" stroke-width="2" vector-effect="non-scaling-stroke"/>`;
   return h + '</svg>';
 }
+
+/* Escolha da peça na promoção: uma coluna em cima da casa onde o peão chega, como no Lichess.
+   A dama fica na própria casa e as outras peças seguem para dentro do tabuleiro (cavalo, torre,
+   bispo). Clique fora ou Esc cancela; ↑ ↓ trocam a peça. Devolve 'q' | 'n' | 'r' | 'b' | null. */
+const PROMO_ORDER = ['q', 'n', 'r', 'b'];
+const PROMO_NAME = { q: 'Dama', r: 'Torre', b: 'Bispo', n: 'Cavalo' };
+function promotionPicker(wrap, color, to, flip) {
+  return new Promise(res => {
+    const svg = wrap.querySelector('svg');
+    const wr = wrap.getBoundingClientRect(), br = (svg || wrap).getBoundingClientRect();
+    const sq = br.width / 8;
+    const f = 'abcdefgh'.indexOf(to[0]), r = +to[1];
+    const col = flip ? 7 - f : f, row = flip ? r - 1 : 8 - r; // linha 0 = a de cima, na tela
+    const down = row < 4; // casa no alto: a coluna desce; casa embaixo: a coluna sobe
+    const items = down ? PROMO_ORDER : [...PROMO_ORDER].reverse();
+    const el = document.createElement('div');
+    el.className = 'promo';
+    el.innerHTML = `<div class="promo-col${down ? '' : ' up'}" role="dialog" aria-label="Promover o peão para"
+      style="left:${(br.left - wr.left + col * sq).toFixed(1)}px;top:${(br.top - wr.top + (down ? row : row - 3) * sq).toFixed(1)}px;width:${sq.toFixed(1)}px;height:${(sq * 4).toFixed(1)}px">
+      ${items.map(p => `<button type="button" data-p="${p}" aria-label="${PROMO_NAME[p]}" title="${PROMO_NAME[p]}"><img src="${PIECES[color + p.toUpperCase()]}" alt=""></button>`).join('')}</div>`;
+    const done = p => { el.remove(); res(p); };
+    el.addEventListener('click', e => { const b = e.target.closest('[data-p]'); done(b ? b.dataset.p : null); });
+    el.addEventListener('keydown', e => {
+      if (e.key === 'Escape') { e.stopPropagation(); done(null); return; }
+      if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+      e.preventDefault(); e.stopPropagation();
+      const bs = [...el.querySelectorAll('[data-p]')], i = bs.indexOf(document.activeElement);
+      bs[(i + (e.key === 'ArrowDown' ? 1 : -1) + bs.length) % bs.length].focus();
+    });
+    wrap.appendChild(el);
+    // Depois do clique ou do arraste que abriu a coluna (senão ele tira o foco da dama)
+    setTimeout(() => { if (el.isConnected) el.querySelector('[data-p="q"]').focus({ preventScroll: true }); }, 0);
+  });
+}

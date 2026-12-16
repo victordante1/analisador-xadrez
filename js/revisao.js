@@ -266,23 +266,14 @@ function rqPlay(app, b) {
     st.sel = null; st.targets = [];
     return false;
   };
-  const askPromotion = color => new Promise(res => {
-    const el = document.createElement('div');
-    el.className = 'promo';
-    el.innerHTML = `<div class="promo-box glass" role="dialog" aria-label="Promover o peão para">${['q', 'r', 'b', 'n'].map(p =>
-      `<button type="button" data-p="${p}" aria-label="${{ q: 'Dama', r: 'Torre', b: 'Bispo', n: 'Cavalo' }[p]}"><img src="${PIECES[color + p.toUpperCase()]}" alt=""></button>`).join('')}</div>`;
-    const done = p => { el.remove(); res(p); };
-    el.addEventListener('click', e => { const x = e.target.closest('[data-p]'); done(x ? x.dataset.p : null); });
-    $('.board-wrap', app).appendChild(el);
-    $('button', el).focus();
-  });
+  const askPromotion = (color, to) => promotionPicker($('.board-wrap', app), color, to, flip);
   const tryMove = async (from, to) => {
     const legal = chess.moves({ square: from, verbose: true }).filter(m => m.to === to);
     st.sel = null; st.targets = [];
     if (!legal.length) { if (from !== to) Sfx.play('illegal'); draw(); return; }
     let promo = '';
     if (legal[0].promotion) {
-      promo = await askPromotion(legal[0].color);
+      promo = await askPromotion(legal[0].color, to);
       if (!promo) { draw(); return; }
     }
     answer(from + to + promo);
