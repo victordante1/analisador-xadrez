@@ -90,7 +90,7 @@ Na folha de rosto de qualquer livro, **Revisar livro** (`#/revisao/<id>`, códig
 
 ## Promoção do peão
 
-Quando um peão chega à última fileira (na análise, ao fazer os lances, contra o computador ou na revisão do livro), abre uma coluna em cima da casa de promoção, como no Lichess (`promotionPicker` em `js/board.js`): a dama fica na própria casa e, para dentro do tabuleiro, vêm cavalo, torre e bispo. Com o tabuleiro girado, a coluna sobe em vez de descer. Clique na peça (ou ↑ ↓ e Enter); clique fora ou Esc cancela o lance.
+Quando um peão chega à última fileira (na análise, ao fazer os lances, contra o computador ou na revisão do livro), abre uma barra horizontal na fileira da promoção, em cima da casa do peão (`promotionPicker` em `js/board.js`): a dama fica na própria casa e cavalo, torre e bispo seguem para o centro do tabuleiro (para a direita nas colunas a–d, para a esquerda nas colunas e–h). Clique na peça (ou ← → e Enter; as setas param na ponta da barra); clique fora ou Esc cancela o lance.
 
 ## Publicação e uso offline
 

@@ -939,19 +939,19 @@ body.dragging, body.dragging * { cursor: grabbing !important; }
 .am-arrow { opacity: .8; pointer-events: none; }
 .am-arrow.preview { opacity: .55; }
 .am-arrow.am-o { color: var(--am-o); } .am-arrow.am-g { color: var(--am-g); } .am-arrow.am-r { color: var(--am-r); } .am-arrow.am-b { color: var(--am-b); }
-/* Escolha da peça na promoção: coluna em cima da casa onde o peão chega (promotionPicker em js/board.js) */
+/* Escolha da peça na promoção: barra horizontal na fileira da promoção (promotionPicker em js/board.js) */
 .promo { position: absolute; inset: 0; z-index: 5; background: rgba(0, 0, 0, .32); border-radius: var(--r-md); animation: fade var(--dur) var(--ease); }
-.promo-col { position: absolute; display: grid; grid-template-rows: repeat(4, minmax(0, 1fr)); overflow: hidden; border-radius: 8px;
+.promo-row { position: absolute; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); overflow: hidden; border-radius: 8px;
   background: var(--bg-elevated); box-shadow: 0 0 0 1px var(--separator), 0 14px 34px -8px rgba(0, 0, 0, .55);
-  transform-origin: top center; animation: promo-in var(--dur) var(--ease-spring); }
-.promo-col.up { transform-origin: bottom center; }
-@keyframes promo-in { from { opacity: 0; transform: scaleY(.6); } to { opacity: 1; transform: none; } }
-.promo-col button { display: grid; place-items: center; min-width: 0; min-height: 0; padding: 0; border: 0; background: none; transition: background var(--dur-fast); }
-.promo-col button + button { border-top: 1px solid var(--separator); }
-.promo-col button[data-p="q"] { background: var(--tint-fill); }
-.promo-col button:hover, .promo-col button:focus-visible { background: var(--tint-fill-strong, rgba(76, 175, 110, .32)); outline: none; }
-.promo-col button:active img { transform: scale(.92); }
-.promo-col img { width: 86%; height: 86%; transition: transform var(--dur-fast); }
+  transform-origin: left center; animation: promo-in var(--dur) var(--ease-spring); }
+.promo-row.left { transform-origin: right center; }
+@keyframes promo-in { from { opacity: 0; transform: scaleX(.6); } to { opacity: 1; transform: none; } }
+.promo-row button { display: grid; place-items: center; min-width: 0; min-height: 0; padding: 0; border: 0; background: none; transition: background var(--dur-fast); }
+.promo-row button + button { border-left: 1px solid var(--separator); }
+.promo-row button[data-p="q"] { background: var(--tint-fill); }
+.promo-row button:hover, .promo-row button:focus-visible { background: var(--tint-fill-strong, rgba(76, 175, 110, .32)); outline: none; }
+.promo-row button:active img { transform: scale(.92); }
+.promo-row img { width: 86%; height: 86%; transition: transform var(--dur-fast); }
 
 /* Variante: linha de lances testados no lugar dos lances atuais */
 .var-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); flex-wrap: wrap; padding: 4px 4px 8px 12px; }

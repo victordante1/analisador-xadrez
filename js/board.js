@@ -245,9 +245,10 @@ function timeChartSVG(imp, total, ply, opts = {}) {
   return h + '</svg>';
 }
 
-/* Escolha da peça na promoção: uma coluna em cima da casa onde o peão chega, como no Lichess.
-   A dama fica na própria casa e as outras peças seguem para dentro do tabuleiro (cavalo, torre,
-   bispo). Clique fora ou Esc cancela; ↑ ↓ trocam a peça. Devolve 'q' | 'n' | 'r' | 'b' | null. */
+/* Escolha da peça na promoção: uma barra horizontal na fileira da promoção, em cima da casa onde
+   o peão chega. A dama fica na própria casa e as outras peças (cavalo, torre, bispo) seguem para o
+   centro do tabuleiro, então a barra nunca sai pela borda. Clique fora ou Esc cancela;
+   ← → trocam a peça. Devolve 'q' | 'n' | 'r' | 'b' | null. */
 const PROMO_ORDER = ['q', 'n', 'r', 'b'];
 const PROMO_NAME = { q: 'Dama', r: 'Torre', b: 'Bispo', n: 'Cavalo' };
 function promotionPicker(wrap, color, to, flip) {
@@ -257,21 +258,22 @@ function promotionPicker(wrap, color, to, flip) {
     const sq = br.width / 8;
     const f = 'abcdefgh'.indexOf(to[0]), r = +to[1];
     const col = flip ? 7 - f : f, row = flip ? r - 1 : 8 - r; // linha 0 = a de cima, na tela
-    const down = row < 4; // casa no alto: a coluna desce; casa embaixo: a coluna sobe
-    const items = down ? PROMO_ORDER : [...PROMO_ORDER].reverse();
+    const right = col < 4; // casa na metade esquerda: a barra vai para a direita; na direita, para a esquerda
+    const items = right ? PROMO_ORDER : [...PROMO_ORDER].reverse();
     const el = document.createElement('div');
     el.className = 'promo';
-    el.innerHTML = `<div class="promo-col${down ? '' : ' up'}" role="dialog" aria-label="Promover o peão para"
-      style="left:${(br.left - wr.left + col * sq).toFixed(1)}px;top:${(br.top - wr.top + (down ? row : row - 3) * sq).toFixed(1)}px;width:${sq.toFixed(1)}px;height:${(sq * 4).toFixed(1)}px">
+    el.innerHTML = `<div class="promo-row${right ? '' : ' left'}" role="dialog" aria-label="Promover o peão para"
+      style="left:${(br.left - wr.left + (right ? col : col - 3) * sq).toFixed(1)}px;top:${(br.top - wr.top + row * sq).toFixed(1)}px;width:${(sq * 4).toFixed(1)}px;height:${sq.toFixed(1)}px">
       ${items.map(p => `<button type="button" data-p="${p}" aria-label="${PROMO_NAME[p]}" title="${PROMO_NAME[p]}"><img src="${PIECES[color + p.toUpperCase()]}" alt=""></button>`).join('')}</div>`;
     const done = p => { el.remove(); res(p); };
     el.addEventListener('click', e => { const b = e.target.closest('[data-p]'); done(b ? b.dataset.p : null); });
     el.addEventListener('keydown', e => {
       if (e.key === 'Escape') { e.stopPropagation(); done(null); return; }
-      if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+      const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+      if (!step) return;
       e.preventDefault(); e.stopPropagation();
       const bs = [...el.querySelectorAll('[data-p]')], i = bs.indexOf(document.activeElement);
-      bs[(i + (e.key === 'ArrowDown' ? 1 : -1) + bs.length) % bs.length].focus();
+      bs[Math.min(bs.length - 1, Math.max(0, i + step))].focus(); // para na ponta da barra
     });
     wrap.appendChild(el);
     // Depois do clique ou do arraste que abriu a coluna (senão ele tira o foco da dama)
