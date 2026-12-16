@@ -53,13 +53,13 @@
   --green-950: #0a2013;
 
   /* ---------- Cor: papéis semânticos (como label / fill / background do iOS) ---------- */
-  --tint: var(--green-600);             /* cor de destaque única */
-  --tint-pressed: var(--green-700);
+  --tint: var(--green-700);             /* cor de destaque única (green-700: texto verde com contraste AA no creme) */
+  --tint-pressed: var(--green-800);
   --tint-fill: rgba(46, 125, 74, .12); /* fundo de botões "tinted" e seleção */
   --on-tint: #ffffff;
   --tint-fill-hover: rgba(46, 125, 74, .18);
   --tint-strong: var(--green-700);      /* texto verde de ênfase */
-  --destructive: #ff383c;              /* systemRed: só em ações destrutivas */
+  --destructive: #c4001a;              /* vermelho escurecido: texto legível no creme (AA) */
 
   --label: #17241b;                    /* texto principal */
   --label-2: rgba(40, 60, 45, .66);    /* secundário */
@@ -120,7 +120,7 @@
   --c-best: #28a745;     --on-c-best: #ffffff;     /* systemGreen (um tom mais escuro para o texto branco) */
   --c-good: #00a8a0;     --on-c-good: #ffffff;     /* systemMint */
   --c-inacc: #ffcc00;    --on-c-inacc: #3d2e00;    /* systemYellow */
-  --c-inacc-text: #a37a00; /* amarelo escurecido para texto sobre fundo claro */
+  --c-inacc-text: #7d5a00; /* amarelo escurecido para texto sobre fundo claro (AA) */
   --c-mistake: #ff9500;  --on-c-mistake: #ffffff;  /* systemOrange */
   --c-blunder: #ff3b30;  --on-c-blunder: #ffffff;  /* systemRed */
 
@@ -180,6 +180,7 @@
 
   --tint: #4caf6e;
   --tint-pressed: #6cc489;
+  --on-tint: #0a2013;                  /* texto escuro sobre o verde claro: 6,4:1 (branco dava 2,7:1) */
   --tint-fill: rgba(76, 175, 110, .2);
   --tint-fill-hover: rgba(76, 175, 110, .3);
   --tint-strong: var(--green-300);
@@ -477,10 +478,10 @@ button { cursor: pointer; -webkit-tap-highlight-color: transparent; }
 /* ---------- Tabuleiro ---------- */
 .board text { letter-spacing: 0; } /* o letter-spacing do corpo (em px) desloca as coordenadas, que têm fonte de 0,2 */
 .board { display: block; width: 100%; aspect-ratio: 1; border-radius: var(--r-md); user-select: none; touch-action: manipulation; box-shadow: var(--shadow-2); }
-.evalbar { position: relative; width: 16px; border-radius: var(--r-pill); overflow: hidden; background: var(--eval-black); box-shadow: var(--shadow-1); }
+.evalbar { position: relative; width: 20px; border-radius: var(--r-pill); overflow: hidden; background: var(--eval-black); box-shadow: var(--shadow-1); }
 .evalbar i { position: absolute; left: 0; right: 0; bottom: 0; background: var(--eval-white); transition: height var(--dur-slow) var(--ease-spring); }
 .evalbar.flip i { bottom: auto; top: 0; }
-.evalbar small { position: absolute; left: 0; right: 0; bottom: 6px; text-align: center; font: 700 9px/1 var(--font-body); letter-spacing: 0; color: var(--green-900); }
+.evalbar small { position: absolute; left: 0; right: 0; bottom: 6px; text-align: center; font: 700 10px/1 var(--font-body); letter-spacing: 0; color: var(--green-900); }
 .evalbar.flip small, .evalbar.neg small { bottom: auto; top: 6px; color: #fff; }
 .evalbar.flip.neg small { top: auto; bottom: 6px; color: var(--green-900); }
 
@@ -627,7 +628,7 @@ button { cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .clock { display: inline-flex; align-items: center; gap: var(--sp-2); min-width: 110px; justify-content: center; padding: 6px 14px; border-radius: var(--r-pill); background: var(--bg-elevated); box-shadow: var(--shadow-1); font: 600 20px/25px var(--font-body); letter-spacing: 0; font-variant-numeric: tabular-nums; }
 .clock.no-clock { visibility: hidden; }
 .clock .icon { width: 16px; height: 16px; color: var(--label-2); }
-.board-row { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: var(--sp-3); }
+.board-row { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: var(--sp-3); }
 
 .panel { display: grid; gap: var(--sp-3); align-content: start; }
 .tabs { display: flex; gap: 2px; padding: 3px; background: var(--fill-3); border-radius: var(--r-pill); align-items: center; }
@@ -679,13 +680,13 @@ a.tab { text-decoration: none; }
 .history em { font-style: normal; color: var(--label-2); font: var(--t-subhead) var(--font-body); padding-left: var(--sp-3); font-variant-numeric: tabular-nums; }
 .mv { border: 0; background: none; text-align: left; padding: 8px 10px; border-radius: var(--r-sm); font: 500 15px/20px var(--font-body); white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; }
 .mv:hover { background: var(--tint-fill); }
-.mv.on { background: var(--tint); color: #fff; }
+.mv.on { background: var(--tint); color: var(--on-tint); }
 .mv sup { font-weight: 700; color: var(--tint-strong); font-size: 11px; }
-.mv.on sup { color: #fff; }
+.mv.on sup { color: var(--on-tint); }
 .mv sup.s-inacc { color: var(--c-inacc-text); }
 .mv sup.s-mistake { color: var(--c-mistake); }
 .mv sup.s-blunder { color: var(--c-blunder); }
-.mv.on sup[class] { color: #fff; }
+.mv.on sup[class] { color: var(--on-tint); }
 
 /* Os botões nunca encolhem (antes ficavam achatados no painel estreito). Controles e ferramentas cabem numa linha
    a partir de ~550px; se faltar espaço, as ferramentas descem para a linha de baixo. */
@@ -1459,7 +1460,7 @@ body.auth-page .navbar { display: none; }
 .imp-side { display: grid; gap: 2px; padding: var(--sp-3) var(--sp-4); border-radius: var(--r-md); background: var(--fill-4); }
 .imp-side .who { display: flex; align-items: center; gap: var(--sp-2); font: var(--t-footnote) var(--font-body); color: var(--label-2); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .imp-side .big { font-size: 28px; line-height: 34px; }
-.imp-err { color: var(--c-blunder); font-weight: 600; }
+.imp-err { color: var(--destructive); font-weight: 600; }
 .time-chart { height: 120px; }
 .imp-side .big small { white-space: nowrap; }
 
@@ -1491,3 +1492,113 @@ body.auth-page .navbar { display: none; }
   .entry-pane-art { width: 120px; }
   .entry-names { grid-template-columns: minmax(0, 1fr); }
 }
+
+
+/* =========================================================
+   Correções da revisão de UI (QA, dezembro de 2026)
+   ========================================================= */
+/* 6: contorno para a parte branca da barra não sumir no fundo creme; apagada até ter avaliação */
+:root:not([data-appearance="dark"]) .evalbar { box-shadow: inset 0 0 0 1px rgba(23, 36, 27, .18), var(--shadow-1); }
+.evalbar.empty i, .evalbar.empty small { opacity: 0; }
+.evalbar.empty { background: var(--fill-3); }
+
+/* 5: o nome encolhe com reticências e não invade a pontuação */
+.player { min-width: 0; gap: var(--sp-2); }
+.player .avatar, .player .pelo, .player .tag { flex: none; }
+.pname { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.player-strip .clock { flex: none; }
+@media (max-width: 600px) {
+  .clock { min-width: 84px; padding: 5px 10px; font-size: 17px; }
+  .player-strip { padding-left: 0; }
+}
+/* 21: sem nome de verdade, o avatar é só a cor das peças */
+.avatar.side { width: 20px; height: 20px; margin: 6px; box-shadow: inset 0 0 0 1.5px var(--separator), var(--shadow-1); }
+.avatar.side-w { background: #f4f1e6; }
+.avatar.side-b { background: #1d2420; }
+
+/* 8: menu "Mais ações" da análise, com nomes */
+.tools-more { position: relative; }
+.tools-menu { position: absolute; right: 0; bottom: calc(100% + var(--sp-2)); z-index: 40; min-width: 260px; display: grid; padding: 6px; border-radius: var(--r-lg); scroll-margin-bottom: 160px;
+  background: var(--bg-elevated); box-shadow: 0 0 0 1px var(--separator), var(--shadow-2), 0 18px 40px -12px rgba(0, 0, 0, .45); }
+.eng-pop { background: var(--bg-elevated); box-shadow: 0 0 0 1px var(--separator), var(--shadow-2), 0 18px 40px -12px rgba(0, 0, 0, .45); }
+.tools-menu button { display: flex; align-items: center; gap: var(--sp-3); width: 100%; min-height: 44px; padding: 0 var(--sp-3); border: 0; border-radius: var(--r-md); background: none; color: var(--label); font: var(--t-subhead) var(--font-body); text-align: left; }
+.tools-menu button:hover, .tools-menu button:focus-visible { background: var(--tint-fill); }
+.tools-menu .icon { color: var(--tint); }
+.tool { width: 40px; height: 40px; }
+
+/* 3: celular e tablet na análise: só uma barra flutuante (controles); a navegação some
+   (a seta do alto do painel volta), e a barra fica colada embaixo numa linha só */
+@media (max-width: 1100px) {
+  body.game-page .navbar { display: none; }
+  body.game-page .playback { bottom: var(--sp-3); flex-wrap: nowrap; }
+  body.game-page .app { padding-bottom: var(--sp-6); }
+}
+@media (max-width: 680px) {
+  .playback { flex-wrap: nowrap; }
+  .playback .ctrls, .playback .tools { flex: none; justify-content: flex-start; gap: 2px; }
+  .playback .ctrls { flex: 1 1 auto; justify-content: space-between; }
+  .playback .ctrl { width: 38px; height: 38px; }
+  .playback .tool { width: 38px; height: 38px; }
+}
+/* 26: sem os botões de lance-chave, os controles ficam juntos (não espalhados) */
+.playback .ctrls:not(:has([data-go="nextKey"])) { flex: none; justify-content: flex-start; gap: 6px; }
+
+/* 13: a barra de salvar só aparece com alteração pendente */
+.save-bar[hidden] { display: none; }
+
+/* 9: Nova análise no celular: as abas viram uma grade 2×2 e os ritmos cabem numa linha */
+@media (max-width: 600px) {
+  #src-tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border-radius: var(--r-lg); }
+  #src-tabs button { border-radius: calc(var(--r-lg) - 3px); }
+  .srch-top > .seg { width: 100%; }
+  .srch-speed { flex-wrap: nowrap; }
+  .srch-speed button, #srch-site button { flex: 1 1 auto; padding-inline: 6px; }
+}
+
+/* 12: no celular as ações de cada partida ficam atrás de "⋯" */
+.toc-more { display: none; }
+@media (hover: none) {
+  .toc-item { grid-template-columns: 28px minmax(0, 1fr) 40px; }
+  .toc-more { display: grid; place-items: center; align-self: start; width: 40px; height: 40px; border: 0; border-radius: 50%; background: none; color: var(--label-2); }
+  .toc-more[aria-expanded="true"] { background: var(--tint-fill); color: var(--tint); }
+  .toc-acts { display: none; grid-column: 2 / -1; flex-wrap: wrap; }
+  .toc-item.acts-open .toc-acts { display: flex; }
+  .toc-acts .btn-sm { min-height: 40px; }
+  .toc-acts .btn-sm.ic { min-width: 40px; }
+}
+
+/* 14: barras de erros não usam o verde de "bom" */
+.barrow.bad .track i { background: var(--c-mistake); }
+
+/* 19: rótulo do filtro das estatísticas no mesmo estilo do resto */
+.scope { font: var(--t-footnote) var(--font-body); letter-spacing: var(--ls-footnote); text-transform: none; }
+
+/* 24: linhas com zero ficam discretas */
+.kv.zero { color: var(--label-3); }
+.kv.zero b { color: var(--label-3); font-weight: 500; }
+.kv.zero .mk { opacity: .45; }
+
+/* 25: faixa "Análise sem motor" numa linha só */
+.eng-bar { padding-block: 6px; }
+.eng-off-txt span { color: var(--tint); }
+
+/* 29: links dos créditos com área de toque maior */
+.credits a { display: inline-block; padding: 6px 2px; }
+
+/* 7 e 30: Início com a marca, a legenda da partida que passa no tabuleiro e as recentes */
+.home { gap: var(--sp-6); }
+.home-brand { display: flex; align-items: center; gap: var(--sp-3); }
+.home-brand img { border-radius: 11px; box-shadow: var(--shadow-1); }
+.home-brand h1 { font: var(--t-title-2) var(--font-display); letter-spacing: var(--ls-title-2); }
+.home-caption { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 6px; max-width: 420px; margin-top: calc(-1 * var(--sp-2)); color: var(--label); text-decoration: none; text-align: center; font: var(--t-subhead) var(--font-body); }
+.home-caption b { font-weight: 600; }
+.home-open { display: inline-flex; align-items: center; color: var(--tint); font-weight: 600; }
+.home-open .icon, .home-all .icon { width: 16px; height: 16px; }
+a.home-caption:hover .home-open { text-decoration: underline; }
+.home-recent { display: grid; gap: 2px; width: min(420px, 100%); padding: var(--sp-2); border-radius: var(--r-lg); background: var(--fill-4); }
+.home-recent h2 { padding: var(--sp-2) var(--sp-3) var(--sp-1); font: var(--t-footnote) var(--font-body); font-weight: 600; color: var(--label-2); }
+.home-recent a { display: grid; gap: 1px; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); color: var(--label); text-decoration: none; }
+.home-recent a:hover { background: var(--fill-3); }
+.home-recent a b { font: var(--t-subhead) var(--font-body); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.home-recent a span { font: var(--t-footnote) var(--font-body); color: var(--label-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.home-recent a.home-all { display: flex; align-items: center; gap: 2px; justify-content: center; color: var(--tint); font: var(--t-footnote) var(--font-body); font-weight: 600; }

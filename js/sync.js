@@ -331,6 +331,7 @@ const SYNC_SKIP = 'xa-sem-conta';
 const SYNC_AUTH_KEY = 'analisador-xadrez-auth'; // onde o Supabase guarda a sessão
 function syncNeedsLogin() {
   if (!syncConfigured() || !window.supabase || sync.user) return false;
+  if (!navigator.onLine) return false; // sem internet não dá para entrar: o app abre direto
   try {
     if (localStorage.getItem(SYNC_SKIP)) return false;
     // Antes de o Supabase confirmar a sessão: se há uma guardada, não pisca a tela de entrada

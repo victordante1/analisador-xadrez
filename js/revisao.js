@@ -147,7 +147,8 @@ function rqIntro(app, b) {
   const all = rq.all, d = rqData()[b.id] || {};
   const nG = all.filter(q => q.kind !== 'posicao').length, nP = all.length - nG;
   const miss = (d.miss || []).filter(x => all.some(q => q.id === x)).length;
-  const avail = RQ_SIZES.filter(([n]) => n === 0 || n < all.length || n === RQ_SIZES[0][0]);
+  // Só os tamanhos menores que o total (com poucas perguntas, só "Todas")
+  const avail = RQ_SIZES.filter(([n]) => n === 0 || n < all.length);
   if (!avail.some(([n]) => n === rq.size)) rq.size = avail[0][0];
   app.className = 'app';
   app.innerHTML = `${rqBack(b)}
